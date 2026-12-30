@@ -1,3 +1,83 @@
+const repoDemo='jipuentesok/compras-demo'
+let estadoGit='Sin consultar',leyendoGit=false
+const githubActivo=()=>localStorage.getItem('leerGithub')==='si'
+function barGit(){
+ const bar=$('githubDemo')
+ if(!bar)return
+ bar.innerHTML=btn(githubActivo()?'GitHub activo':'Conectar GitHub','configGit()','link')+(githubActivo()?btn('Actualizar','leerGit()','link')+'<small role="status">'+esc(estadoGit)+'</small>':'<small>Prueba local · Solo datos ficticios</small>')
+}
+function configGit(){
+ pop('Prueba con GitHub Issues','<p>Activá la lectura en ambos dispositivos. Compras consulta los últimos 100 Issues públicos de compras-demo cada 3 minutos mientras la página está visible. También podés tocar Actualizar.</p><p>Para enviar un pedido o sus cambios, abrí el ticket y tocá Publicar en GitHub. Revisá los datos y confirmá en GitHub con la cuenta jipuentesok. Cada envío crea un Issue público. No ingreses datos reales.</p><p>Solo se comparten los pedidos que publiques. Los cambios locales pendientes se conservan si hay un conflicto.</p>'+btn(githubActivo()?'Desactivar lectura':'Activar lectura','activarGit()','primary'))
+}
+function activarGit(){
+ localStorage.setItem('leerGithub',githubActivo()?'no':'si')
+ modal.close();barGit()
+ if(githubActivo())leerGit()
+}
+const camposGit=['id','desc','unit','qty','date','sent','got','state','buyer','vendor','po','type','transport','promise','dispatch','slip','effective','comment']
+const eventosGit=['action','actor','stamp','qty','rejected','date','slip','vendor','status','promise','when','condition']
+function camposPermitidos(o,campos){
+ return Object.fromEntries(campos.filter(k=>typeof o[k]==='string'||typeof o[k]==='number').map(k=>[k,o[k]]))
+}
+function paqueteGit(o){
+ return {...camposPermitidos(o,['token','v','stamp','date','sector','priority','closed','by']),lines:o.lines.map(l=>({...camposPermitidos(l,camposGit),issues:l.issues.filter(i=>!i.solution).length,events:l.events.map(e=>camposPermitidos(e,eventosGit))}))}
+}
+function publicarGit(n){
+ const o=S.orders.find(o=>o.n===n)
+ if(!o?.token)return
+ const body='Pedido ficticio · No editar el bloque de datos.\n\n~~~json\n'+JSON.stringify(paqueteGit(o))+'\n~~~'
+ const url='https://github.com/'+repoDemo+'/issues/new?'+new URLSearchParams({title:'[BS-DEMO] '+o.token.slice(0,8)+' v'+o.v,body})
+ pop('Publicar una prueba en GitHub','<p>El pedido y sus movimientos serán públicos. Se excluyen notas internas, observaciones libres y archivos. Revisá los datos y usá únicamente ejemplos ficticios.</p><details><summary>Ver información a publicar</summary><pre>'+esc(JSON.stringify(paqueteGit(o),null,2))+'</pre></details>'+(url.length>7400?'<p class="danger">El pedido supera el tamaño admitido para el enlace. Probá con menos materiales.</p>':'<p>Entrá como jipuentesok y confirmá con Create en GitHub. Al volver, tocá Actualizar.</p><a class="primary" style="display:inline-block;border-radius:8px;padding:12px" target="_blank" rel="noopener noreferrer" href="'+esc(url)+'" onclick="localStorage.setItem(\'leerGithub\',\'si\');barGit();modal.close()">Continuar a GitHub</a>')+btn('Volver','detail('+n+')'))
+}
+function desdeIssue(issue,x){
+ if(issue.pull_request||issue.user?.login!=='jipuentesok'||!issue.title.startsWith('[BS-DEMO] ')||!issue.body)return
+ const raw=issue.body.match(/~~~json\s*([\s\S]*?)\s*~~~/)?.[1]
+ if(!raw||raw.length>12000)return
+ const d=JSON.parse(raw)
+ if(typeof d.token!=='string'||!/^[a-f0-9-]{32,36}$/.test(d.token)||!Number.isSafeInteger(d.v)||d.v<1||!Array.isArray(d.lines)||!d.lines.length||d.lines.length>100||!Number.isFinite(Date.parse(d.stamp))||!/^\d{4}-\d\d-\d\d$/.test(d.date))return
+ const prev=x.orders.find(o=>o.token===d.token)
+ if(prev&&prev.v>=d.v){
+ if(prev.v===d.v&&JSON.stringify(paqueteGit(prev))===JSON.stringify(d))prev.publicado=d.v
+ else if(prev.v===d.v)throw Error('conflicto')
+ return
+ }
+ if(prev&&prev.publicado!==prev.v)throw Error('conflicto')
+ const n=prev?.n??Math.max(0,...x.orders.map(o=>o.n))+1
+ const lines=d.lines.map(l=>{
+ if(![l.qty,l.sent,l.got].every(Number.isFinite)||l.qty<=0||l.got<0||l.sent<l.got||l.sent>l.qty||!Array.isArray(l.events)||!Number.isInteger(l.issues)||l.issues<0||l.issues>100)throw Error()
+ const m=x.items.find(t=>t.id===l.id)
+ const line={...m,...camposPermitidos(l,camposGit),events:l.events.map(e=>camposPermitidos(e,eventosGit)),issues:Array.from({length:l.issues},()=>({}))}
+ for(const k of ['date','dispatch','promise','effective'])if(line[k]&&(!Number.isFinite(Date.parse(line[k]))||typeof line[k]!=='string'))throw Error()
+ if(typeof line.desc!=='string'||typeof line.unit!=='string'||typeof line.state!=='string')throw Error()
+ return line
+ })
+ const o={...camposPermitidos(d,['token','v','stamp','date','sector','priority','closed','by']),n,lines,publicado:d.v,ticket:prev?.ticket||'GH-'+issue.number,site:x.sites[0].id,address:x.sites[0].address,name:d.by==='compras'?'Ana Demo':'Juan Demo'}
+ if(prev)x.orders.splice(x.orders.indexOf(prev),1)
+ x.orders.unshift(o)
+ for(const destino of ['obra','compras'])anunciar(x,o,'GitHub · '+(prev?'Actualización':'Nuevo pedido'),destino)
+ return true
+}
+async function leerGit(){
+ if(!githubActivo()||leyendoGit||document.hidden)return
+ leyendoGit=true;estadoGit='Consultando…';barGit()
+ try{
+ const r=await fetch('https://api.github.com/repos/'+repoDemo+'/issues?state=open&sort=created&direction=desc&per_page=100',{credentials:'omit',cache:'no-store'})
+ if(!r.ok)throw Error('GitHub '+r.status)
+ const issues=await r.json()
+ if(!githubActivo())return
+ const x=perfilDemo(JSON.parse(localStorage.getItem(demoKey))||initial())
+ let cambios=0,conflictos=0
+ for(const issue of issues.reverse())try{if(desdeIssue(issue,x))cambios++}catch(e){conflictos++}
+ localStorage.setItem(demoKey,JSON.stringify(x))
+ estadoGit=new Date().toLocaleTimeString('es-AR')+' · '+(conflictos?conflictos+' conflictos o datos inválidos':cambios+' novedades')
+ if(!modal.open&&!document.activeElement.matches('input,select,textarea')&&!selected.size)await refresh()
+ }catch(e){estadoGit='No se pudo actualizar · '+e.message}
+ finally{leyendoGit=false;barGit()}
+}
+setInterval(leerGit,180000)
+window.addEventListener('load',()=>{if(githubActivo())leerGit()})
+
+
 const demoKey='demo-suministros-v1'
 function resetDemo(){if(confirm('¿Reiniciar la prueba en este dispositivo?')){localStorage.removeItem(demoKey);location.reload()}}
 function initial(){
@@ -22,6 +102,14 @@ function perfilDemo(x){
  x.alertas??={obra:x.notices||[],compras:[]}
  x.notices=x.alertas[perfil]
  for(let o of x.orders)o.v??=1
+ if(!x.muestras){
+ x.muestras=true
+ for(let i=1;i<=3;i++){
+ const stamp=new Date(Date.now()-(i+2)*86400000).toISOString(),date=new Date(Date.now()-i*86400000-10800000).toISOString().slice(0,10)
+ const slip=['R-9','R-80','R-12'][i-1],qty=i*10
+ x.orders.push({n:-i,v:1,ticket:'EJ-'+i,by:'obra',name:['Ana Demo','Juan Demo','Luis Demo'][i-1],site:x.sites[0].id,address:x.sites[0].address,sector:'Patio',date,stamp,closed:date+'T18:00:00Z',priority:['Normal','Urgente','Crítica'][i-1],lines:[{...x.items[i],qty,sent:qty,got:qty,dispatch:date,slip,state:'Recibido conforme',effective:date+'T14:00',events:[{action:'Despacho',actor:'compras',date,slip,qty,stamp:date+'T13:00:00Z'}],issues:[]}]})
+ }
+ }
  return x
 }
 function anunciar(x,o,msg,destino){
@@ -34,6 +122,7 @@ async function cambiar(p,n){
  if(n)detail(n)
 }
 function barraDemo(){
+ barGit()
  const compra=perfil==='compras'
  const nuevos=S.orders.filter(o=>o.lines.some(l=>l.state==='Recibido'||l.state==='En revisión'))
  const transito=S.orders.filter(o=>o.lines.some(l=>l.sent>l.got))
@@ -45,7 +134,7 @@ function barraDemo(){
  }
 }
 function salto(o){
- return (perfil==='obra'&&o.token&&!o.closed&&o.lines.every(l=>!l.events.length)?btn('Compartir con otra PC','enlacePedido('+o.n+')','link','share-2'):'')+btn(perfil==='obra'?'Ver en Compras':'Ver en Obra','cambiar('+arg(perfil==='obra'?'compras':'obra')+','+o.n+')','primary','arrow-right')
+ return (o.token?btn(o.publicado===o.v?'Publicado en GitHub':'Publicar en GitHub','publicarGit('+o.n+')','on','github'):'')+(perfil==='obra'&&o.token&&!o.closed&&o.lines.every(l=>!l.events.length)?btn('Compartir con otra PC','enlacePedido('+o.n+')','link','share-2'):'')+btn(perfil==='obra'?'Ver en Compras':'Ver en Obra','cambiar('+arg(perfil==='obra'?'compras':'obra')+','+o.n+')','primary','arrow-right')
 }
 async function api(a,b={}){
  const x=perfilDemo(JSON.parse(localStorage.getItem(demoKey))||initial())
@@ -99,7 +188,7 @@ async function api(a,b={}){
  x.vendors[i<0?x.vendors.length:i]=v
  }
  }else if(a!=='read')throw Error('Función fuera de la demo')
- if(a!=='read'||!localStorage.getItem(demoKey)){
+ if(a!=='read'||!JSON.parse(localStorage.getItem(demoKey))?.muestras){
  x.draft=x.drafts[perfil]
  localStorage.setItem(demoKey,JSON.stringify(x))
  }
@@ -122,6 +211,7 @@ async function copiarDemo(){
 }
 async function compartirDemo(){try{await navigator.share({title:'Pedido de prueba',url:val('enlace')})}catch(e){if(e.name!=='AbortError')throw e}}
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#pedido='))location.reload()})
+
 
 function movimientoDemo(o,b,u,permissions){const can=(_,i)=>permissions.includes(i),now=demoNow,day=diaDemo;function check(ok,msg){if(!ok)throw Error(msg||"Revisá los datos, el motivo y los permisos del perfil")};check(o&&!o.closed);const a=b.action;const valid=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&new Date(d).toISOString().startsWith(d)
 const round=n=>Math.round(n*1000)/1000
@@ -200,7 +290,7 @@ function render(){
  let u=S.me,all=can(1)
  rows=S.orders.flatMap(o=>o.lines.map((l,i)=>{
  let due=l.promise||l.date||o.date,open=!o.closed&&!['Cancelado','Recibido conforme'].includes(l.state)
- return {...l,o,i,key:o.n+'-'+i,ticket:o.ticket,site:o.site,name:o.name,stamp:o.stamp,priority:o.priority,date:l.date||o.date,due,open,late:open?Math.max(0,diff(S.today,due)):0,days:diff(o.closed?localDay(o.closed):S.today,localDay(o.stamp)),pending:open?rnd(l.qty-l.sent):0,transit:rnd(l.sent-l.got),left:open?rnd(l.qty-l.got):0,issue:l.issues.filter(x=>!x.solution).length}
+ return {...l,...ultimoRemito(l),o,i,key:o.n+'-'+i,ticket:o.ticket,site:o.site,name:o.name,stamp:o.stamp,priority:o.priority,date:l.date||o.date,due,open,late:open?Math.max(0,diff(S.today,due)):0,days:diff(o.closed?localDay(o.closed):S.today,localDay(o.stamp)),pending:open?rnd(l.qty-l.sent):0,transit:rnd(l.sent-l.got),left:open?rnd(l.qty-l.got):0,issue:l.issues.filter(x=>!x.solution).length}
  }))
  let nav=all?[0,1,2,3,4,5,6,7,8,...can(7)?[9]:[],10]:[0,1,4,13,11,6,10]
  let title=page===0?'Panel de control':!all&&page===1?'Mis pedidos':menus[page]
@@ -217,33 +307,76 @@ function render(){
  icons()
 }
 const ticket=o=>btn(o.ticket,'detail('+o.n+')','link')
-const columns={ticket:'Ticket',site:'Obra',desc:'Suministro',qty:'Solicitado',sent:'Enviado',got:'Recibido',pending:'Por enviar',state:'Estado',priority:'Prioridad',date:'Requerida',promise:'Comprometida',buyer:'Responsable',vendor:'Proveedor',transit:'En tránsito',left:'Por cumplir',name:'Solicitante',stamp:'Carga',id:'Código',cat:'Categoría',unit:'Unidad',effective:'Recepción',po:'Orden de compra',type:'Tipo de entrega',transport:'Transporte',slip:'Remito',dispatch:'Despacho',days:'Días',late:'Atraso',internal:'Nota interna',comment:'Comentario',issue:'Incidencias',note:'Observaciones'}
+const columns={ticket:'Ticket',site:'Obra',desc:'Suministro',qty:'Solicitado',sent:'Enviado',got:'Recibido',pending:'Por enviar',state:'Estado',priority:'Prioridad',date:'Requerida',promise:'Comprometida',buyer:'Responsable',vendor:'Proveedor',transit:'En tránsito',left:'Por cumplir',name:'Solicitante',stamp:'Carga',id:'Código',cat:'Categoría',unit:'Unidad',effective:'Recepción',po:'Orden de compra',type:'Tipo de entrega',transport:'Transporte',slip:'Remito',dispatch:'Fecha del remito',days:'Días',late:'Atraso',internal:'Nota interna',comment:'Comentario',issue:'Incidencias',note:'Observaciones'}
 const statuses=['Recibido','En revisión','Pendiente de aclaración','En gestión','Reserva']
 const count=rs=>new Set(rs.map(r=>r.ticket)).size
+function ultimoRemito(r){
+ const ev=r.events.filter(e=>e.action==='Despacho'&&e.date).sort((a,b)=>b.date.localeCompare(a.date)||b.stamp.localeCompare(a.stamp))[0]
+ return {dispatch:ev?.date||r.dispatch||'',slip:ev?.slip||r.slip||'',horaRemito:ev?.stamp||''}
+}
+function comparar(a,b){
+ const x=a[sortKey],y=b[sortKey],empty=v=>v==null||v===''
+ if(empty(x)||empty(y))return Number(empty(x))-Number(empty(y))
+ const cmp=(l,r)=>String(l??'').localeCompare(String(r??''),'es',{numeric:true,sensitivity:'base'})
+ let n=sortKey==='priority'?['Normal','Urgente','Crítica'].indexOf(x)-['Normal','Urgente','Crítica'].indexOf(y):typeof x==='number'&&typeof y==='number'?x-y:cmp(x,y)
+ if(!n&&sortKey==='dispatch')n=cmp(a.horaRemito,b.horaRemito)||cmp(a.slip,b.slip)
+ return dir*n
+}
+function cabecera(k,h){
+ const arrow=(d,t)=>'<button type="button" style="min-height:34px;padding:5px 7px;border:none;font-size:16px" aria-label="'+esc(h+(d===1?' ascendente':' descendente'))+'" aria-pressed="'+(sortKey===k&&dir===d)+'" class="'+(sortKey===k&&dir===d?'primary':'')+'" onclick="ordenar(\''+k+'\','+d+')">'+t+'</button>'
+ return btn(h,'elegirOrden('+arg(k)+')','link')+arrow(1,'↑')+arrow(-1,'↓')
+}
+function ordenar(k,d){
+ sortKey=k;dir=d
+ view.orden={k,d}
+ localStorage.setItem('vista'+S.me.id,arg(view))
+ paint()
+}
+function elegirOrden(k){ordenar(k,k===sortKey?-dir:['dispatch','stamp','effective','promise','date'].includes(k)?-1:1)}
+function controlOrden(keys){
+ let fechas=['dispatch','stamp','effective','promise','date'].includes(sortKey)
+ let options=['','dispatch','slip',...keys.filter(k=>!['dispatch','slip'].includes(k))]
+ $('orden').innerHTML='<b>Ordenar por</b><select aria-label="Ordenar por" onchange="elegirOrden(this.value)">'+options.map(k=>'<option value="'+k+'" '+(k===sortKey?'selected':'')+'>'+(!k?'Orden original':k==='dispatch'?'Fecha del remito':k==='slip'?'Número de remito':columns[k])+'</option>').join('')+'</select>'+(sortKey?btn(fechas?'Más reciente primero':'Descendente','ordenar(sortKey,-1)',dir===-1?'on':'')+btn(fechas?'Más antiguo primero':'Ascendente','ordenar(sortKey,1)',dir===1?'on':''):'')+btn('Últimos remitos',"ordenar('dispatch',-1)",'link')
+}
+
+
 function grid(){
+ sortKey=view.orden?.k||"";dir=view.orden?.d===-1?-1:1
  let by=page===1||page===11||page===0&&view.by
- $('body').innerHTML=(page===0?'<div class="cards">'+metrics.map((m,i)=>'<button class="card '+(i===filter?'on':'')+'" onclick="filter=filter==='+i+'?-1:'+i+';grid()"><span class="icon" style="--c:'+['#2066ed','#734bd7','#ed8519','#e43750','#058ca6','#d88b12','#3665cb','#089966'][i]+'">'+ic(['inbox','loader','zap','alarm-clock','calendar-days','package-open','truck','circle-check'][i])+'</span><span>'+m+'<strong>'+count(rows.filter(r=>match(r,i)))+'</strong></span></button>').join('')+'</div>':'')+'<section class="box"><div class="inner"><div class="between"><h2>Seguimiento de pedidos</h2><div class="row">'+(page===0?btn('Por suministro','view.by=false;grid()',by?'':'on','package')+btn('Por ticket','view.by=true;grid()',by?'on':'','files'):'')+'</div></div><br><div class="row"><input placeholder="Buscar ticket, obra o material…" style="flex:1;min-width:180px" value="'+esc(query)+'" oninput="query=this.value;paint()">'+btn('Filtros'+(Object.keys(filters).length?' · '+Object.keys(filters).length:''),'configure(true)','','list-filter')+btn('Columnas','configure(false)','','columns-3')+btn('Excel','xlsx()','','download')+(can(2)&&!by?btn('Editar selección','bulk()','','square-pen'):'')+'</div></div><div id="results"></div></section>'
+ $('body').innerHTML=(page===0?'<div class="cards">'+metrics.map((m,i)=>'<button class="card '+(i===filter?'on':'')+'" onclick="filter=filter==='+i+'?-1:'+i+';grid()"><span class="icon" style="--c:'+['#2066ed','#734bd7','#ed8519','#e43750','#058ca6','#d88b12','#3665cb','#089966'][i]+'">'+ic(['inbox','loader','zap','alarm-clock','calendar-days','package-open','truck','circle-check'][i])+'</span><span>'+m+'<strong>'+count(rows.filter(r=>match(r,i)))+'</strong></span></button>').join('')+'</div>':'')+'<section class="box"><div class="inner"><div class="between"><h2>Seguimiento de pedidos</h2><div class="row">'+(page===0?btn('Por suministro','view.by=false;grid()',by?'':'on','package')+btn('Por ticket','view.by=true;grid()',by?'on':'','files'):'')+'</div></div><br><div class="row"><input placeholder="Buscar ticket, obra o material…" style="flex:1;min-width:180px" value="'+esc(query)+'" oninput="query=this.value;paint()">'+btn('Filtros'+(Object.keys(filters).length?' · '+Object.keys(filters).length:''),'configure(true)','','list-filter')+btn('Columnas','configure(false)','','columns-3')+btn('Excel','xlsx()','','download')+(can(2)&&!by?btn('Editar selección','bulk()','','square-pen'):'')+'</div><div class="row" id="orden" style="margin-top:12px"></div></div><div id="results"></div></section>'
  paint();icons()
 }
 function paint(){
  let by=page===1||page===11||page===0&&view.by
  let keys=Object.keys(columns).filter(k=>k!=='internal'||can(2))
  let cols=by?['ticket','site','name','stamp','date','priority','state','desc']:keys.filter(k=>!view.hide?.includes(k))
- let data=rows.filter(r=>(page!==4||r.open)&&(page!==13||r.transit)&&(page!==11||r.o.closed)&&(page!==5||r.issues.length)&&(filter<0||match(r,filter))&&keys.map(k=>r[k]).join(' ').toLowerCase().includes(query.toLowerCase())&&Object.entries(filters).every(([k,v])=>String(r[k]??'').toLowerCase().includes(v.toLowerCase())))
- if(by)data=[...new Set(data.map(r=>r.o))].map(o=>({...o,state:state(o),desc:o.lines.length+' renglones',o,late:rows.some(r=>r.o===o&&r.late)}))
- if(sortKey)data.sort((a,b)=>dir*String(a[sortKey]??'').localeCompare(String(b[sortKey]??''),'es',{numeric:true}))
+ if(by&&!cols.includes(sortKey)&&!['slip','dispatch'].includes(sortKey))sortKey=''
+ controlOrden(by?cols:keys)
+ if(["slip","dispatch"].includes(sortKey))cols=["ticket","dispatch","slip",...cols.filter(k=>!["ticket","dispatch","slip"].includes(k))]
+ let data=rows.filter(r=>(page!==4||r.open)&&(page!==13||r.transit)&&(page!==11||r.o.closed)&&(page!==5||r.issues.length)&&(filter<0||match(r,filter))&&keys.map(k=>r[k]).join(' ').toLowerCase().includes(query.toLowerCase())&&Object.entries(filters).every(([k,v])=>(String(r[k]??'')+' '+(['stamp','dispatch','effective','date','promise'].includes(k)?dt(r[k]):'')).toLowerCase().includes(v.toLowerCase())))
+ if(by)data=[...new Set(data.map(r=>r.o))].map(o=>({...o,...ultimoRemito(data.filter(r=>r.o===o).sort((a,b)=>b.dispatch.localeCompare(a.dispatch)||b.horaRemito.localeCompare(a.horaRemito))[0]),state:state(o),desc:o.lines.map(l=>l.desc).join(' · '),o,late:rows.some(r=>r.o===o&&r.late)}))
+ if(sortKey){
+ data.sort(comparar)
+ const msg=data.length<2?'Se necesitan al menos dos registros para comparar.':data.every(r=>comparar(r,data[0])===0)?'Todos los valores de esta columna coinciden.':''
+ if(msg)$('orden').insertAdjacentHTML('beforeend','<small role="status">'+msg+'</small>')
+ }
+ if(query||filter>=0||Object.keys(filters).length)$('orden').insertAdjacentHTML('beforeend',btn('Quitar filtros','limpiarFiltros()','link'))
  shown=data
  let headers=cols.map(k=>columns[k]),format=(r,k)=>['stamp','date','promise','dispatch','effective'].includes(k)?dt(r[k]):r[k]??''
  exportData=[headers,...data.map(r=>cols.map(k=>format(r,k)))]
- $('results').innerHTML=table([...(by?[]:['<input type="checkbox" onchange="shown.forEach(r=>this.checked?selected.add(r.key):selected.delete(r.key));paint()">']),...headers.map((h,i)=>'<span onclick="dir=sortKey===\''+cols[i]+'\'?-dir:1;sortKey=\''+cols[i]+'\';paint()">'+h+(sortKey===cols[i]?dir===1?' ↑':' ↓':' ↕')+'</span>')],data.map(r=>[...by?[]:['<input type="checkbox" '+(selected.has(r.key)?'checked':'')+' onchange="this.checked?selected.add(\''+r.key+'\'):selected.delete(\''+r.key+'\')">'],...cols.map(k=>{
+ let desplazamiento=$('results').querySelector('.scroll')?.scrollLeft||0
+ $('results').innerHTML=table([...(by?[]:['<input type="checkbox" onchange="shown.forEach(r=>this.checked?selected.add(r.key):selected.delete(r.key));paint()">']),...headers.map((h,i)=>cabecera(cols[i],h))],data.map(r=>[...by?[]:['<input type="checkbox" '+(selected.has(r.key)?'checked':'')+' onchange="this.checked?selected.add(\''+r.key+'\'):selected.delete(\''+r.key+'\')">'],...cols.map(k=>{
  let v=format(r,k)
  if(k==='ticket')return ticket(r.o)
  if(k==='state'||k==='priority')return pill(v)+(k==='state'&&r.late?' '+pill('Vencido'):'')
  if(!by&&r.open&&(k==='promise'?can(3):can(2)&&['buyer','vendor','transport','type','po','internal','comment'].includes(k)))return '<input placeholder="—" list="'+k+'List" type="'+(k==='promise'?'date':'text')+'" value="'+esc(r[k])+'" onchange="inline(\''+r.key+'\',\''+k+'\',this.value)">'
  return esc(v)+(k==='qty'?' '+esc(r.unit):'')
  })]))+'<div class="inner muted">'+data.length+' registros · Abrí el ticket para ver movimientos y acciones.</div><datalist id="vendorList">'+opts(S.vendors.map(x=>x.id))+'</datalist>'
+ $('results').querySelector('.scroll').scrollLeft=['dispatch','slip'].includes(sortKey)?0:desplazamiento
+ document.querySelectorAll('#results th').forEach((th,i)=>{const k=cols[i-(by?0:1)];if(k)th.setAttribute('aria-sort',k!==sortKey?'none':dir===1?'ascending':'descending')})
  if(view.freeze!==false)document.querySelectorAll('#results tr').forEach(tr=>Object.assign(tr.children[by?0:1].style,{position:'sticky',left:0,zIndex:tr.parentElement.tagName==='THEAD'?4:1}))
 }
+function limpiarFiltros(){query='';filter=-1;filters={};grid()}
 function configure(f){
  pop(f?'Filtros combinados':'Vista personal', '<div class="fields">'+Object.entries(columns).filter(([k])=>k!=='internal'||can(2)).map(([k,t])=>f?field('c'+k,t,filters[k]):'<label><span><input style="width:auto" id="c'+k+'" type="checkbox" '+(!view.hide?.includes(k)?'checked':'')+'> '+t+'</span></label>').join('')+'</div>'+(f?btn('Limpiar','filters={};modal.close();grid()'):'<input id="freeze" type="checkbox" '+(view.freeze!==false?'checked':'')+'> Fijar ticket ')+btn('Aplicar','applyView('+f+')','primary'))
 }
@@ -425,7 +558,7 @@ setInterval(async()=>{
  if(!S?.me||modal.open||document.hidden||document.activeElement.matches('input,select')||selected.size)return
  let n=revision,x=await api('read')
  if(n===revision&&!modal.open&&!selected.size&&!document.activeElement.matches('input,select')&&arg(x)!==arg(S)){if(!x.me)return refresh();S=x;render()}
-},7000)
+},3500)
 
 
 
@@ -440,6 +573,8 @@ function obraHome(){
 function obraCards(rs){
  return rs.map(r=>'<section class="box inner obraCard"><div class="between">'+ticket(r.o)+pill(r.state)+'</div><h3>'+esc(r.desc)+'</h3><p>'+esc(r.site)+' · '+(r.promise?'Comprometida':'Requerida')+' '+dt(r.due)+'</p><div class="between"><b>'+esc(r.transit||r.left)+' '+esc(r.unit)+' '+(r.transit?'en tránsito':'pendientes')+'</b>'+(r.transit&&can(5)?btn('Recibir','movement('+arg(r.key)+',"Recepción")','on','package-check'):btn('Ver detalle','detail('+r.o.n+')','link','chevron-right'))+'</div></section>').join('')||'<p class="inner">Sin registros para mostrar.</p>'
 }
+
+
 
 
 
