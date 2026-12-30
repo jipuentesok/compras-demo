@@ -522,7 +522,7 @@ async function refresh(a='read',data={}){
 }
 const menus=['Inicio','Pedidos','Gestión de suministros','Compras consolidadas','Entregas','Incidencias','Biblioteca de suministros','Obras','Proveedores','Indicadores','Configuración','Historial de pedidos','Notificaciones','Confirmar recepción']
 const glyphs=['layout-dashboard','clipboard-list','package','layers','truck','triangle-alert','book-open','building-2','contact','chart-column','settings','history','bell','package-check']
-function go(p){ops.leave();page=p;query='';filters={};filter=-1;selected.clear();sortKey='';render()}
+function go(p){verCerradas=false;buscaCaso='';obraDescarga='';ops.leave();page=p;query='';filters={};filter=-1;selected.clear();sortKey='';render()}
 const localDay=t=>new Date(Date.parse(t)-10800000).toISOString().slice(0,10)
 const diff=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000),rnd=n=>Math.round(n*1000)/1000
 const state=o=>o.closed?o.lines.every(l=>l.state==='Cancelado')?'Cancelado':'Cerrado':['Con incidencia','Pendiente de aclaración','Entrega parcial','Despachado','Entrega programada','En gestión','En revisión','Reserva','Recibido'].find(s=>o.lines.some(l=>l.state===s))||'Entrega parcial'
@@ -543,7 +543,8 @@ function render(){
  if(can(2)&&[0,2].includes(page))ops.render()
  else if(page===0&&!all)obraHome()
  else if(!all&&[1,4,11,13].includes(page))$('body').innerHTML=obraCards(rows.filter(r=>page===1?r.o.by===u.id:page===4?r.open:page===13?r.transit:r.o.closed))
- else if([0,1,2,4,5,11,13].includes(page))grid()
+ else if(page===5)incidencias()
+ else if([0,1,2,4,11,13].includes(page))grid()
  else if(page===3)consolidate()
  else if(page===9&&can(7))bi()
  else if(page===12)$('body').innerHTML='<div class="box inner">'+btn('Marcar como leídas',"refresh('seen')")+'<h3>Alertas de entrega</h3>'+alerts.map(r=>ticket(r.o)+' '+esc(r.desc)+' · '+dt(r.due)+'<br>').join('')+'<h3>Actividad</h3>'+S.notices.map(n=>'<hr>'+(n.seen?'Leída':'● Pendiente')+' · '+dt(n.stamp)+' '+ticket(S.orders.find(o=>o.ticket===n.ticket))+' '+esc(n.msg)).join('')+'</div>'
@@ -588,6 +589,7 @@ function grid(){
  sortKey=view.orden?.k||"";dir=view.orden?.d===-1?-1:1
  let by=page===1||page===11||page===0&&view.by
  $('body').innerHTML=(page===0?'<div class="cards">'+metrics.map((m,i)=>'<button class="card '+(i===filter?'on':'')+'" onclick="filter=filter==='+i+'?-1:'+i+';grid()"><span class="icon" style="--c:'+['#2066ed','#734bd7','#ed8519','#e43750','#058ca6','#d88b12','#3665cb','#089966'][i]+'">'+ic(['inbox','loader','zap','alarm-clock','calendar-days','package-open','truck','circle-check'][i])+'</span><span>'+m+'<strong>'+count(rows.filter(r=>match(r,i)))+'</strong></span></button>').join('')+'</div>':'')+'<section class="box"><div class="inner"><div class="between"><h2>Seguimiento de pedidos</h2><div class="row">'+(page===0?btn('Por suministro','view.by=false;grid()',by?'':'on','package')+btn('Por ticket','view.by=true;grid()',by?'on':'','files'):'')+'</div></div><br><div class="row"><input placeholder="Buscar ticket, obra o material…" style="flex:1;min-width:180px" value="'+esc(query)+'" oninput="query=this.value;paint()">'+btn('Filtros'+(Object.keys(filters).length?' · '+Object.keys(filters).length:''),'configure(true)','','list-filter')+btn('Columnas','configure(false)','','columns-3')+btn('Excel','xlsx()','','download')+(can(2)&&!by?btn('Editar selección','bulk()','','square-pen'):'')+'</div><div class="row" id="orden" style="margin-top:12px"></div></div><div id="results"></div></section>'
+ if(page===1&&can(1))barraObra()
  paint();icons()
 }
 function paint(){
@@ -935,7 +937,7 @@ function obraCards(rs){
 
 
 
-function imprimirTicket(o){
+function imprimirTicket(o,adjuntar=true){
  const rs=rows.filter(r=>r.o===o)
  const n=f=>rs.filter(f).length
  const completos=n(r=>ops.estado(r)==='Recibido')
@@ -974,13 +976,14 @@ function imprimirTicket(o){
  const leyenda=doc.querySelector('.pdfFin').textContent.replace(/\s+/g,' ').slice(0,94)
  pie.textContent='@media print{@page{@bottom-left{content:'+JSON.stringify(leyenda)+';font:8pt Arial;color:#526883}}}'
  doc.append(pie)
- document.body.append(doc)
+ if(adjuntar)document.body.append(doc)
+ return doc
 }
 
 
 // El archivo se arma en el dispositivo con la misma información pública que la impresión.
-function archivoTicket(){
- const doc=$('ticketA4'),one=s=>doc.querySelector(s),all=s=>[...doc.querySelectorAll(s)]
+function archivoTicket(doc=$('ticketA4'),lote){
+ const one=s=>doc.querySelector(s),all=s=>[...doc.querySelectorAll(s)]
  const ticket=one('.pdfTop div:last-child').firstChild.textContent
  const navy='0.07 0.18 0.32',blue='0.07 0.33 0.71',gray='0.3 0.4 0.51',ice='0.93 0.96 1',red='0.66 0.18 0.1'
  const ctx=document.createElement('canvas').getContext('2d')
@@ -1071,12 +1074,20 @@ function archivoTicket(){
  y+=7
  }
  pages.push(stream)
- const objects=['<< /Type /Catalog /Pages 2 0 R >>','',...['Helvetica','Helvetica-Bold'].map(f=>'<< /Type /Font /Subtype /Type1 /BaseFont /'+f+' /Encoding /WinAnsiEncoding >>')]
- const kids=[]
  pages.forEach((p,i)=>{
  stream=p;box(34,801,527,1,ice)
  text(lines(one('.pdfFin').textContent,430,8)[0],34,815,8,false,gray)
  text('Página '+(i+1)+' de '+pages.length,561,815,8,false,gray,true)
+ pages[i]=stream
+ })
+ if(lote){lote.push(...pages);return}
+ return documentoPDF(pages,ticket)
+}
+function documentoPDF(pages,ticket){
+ const objects=['<< /Type /Catalog /Pages 2 0 R >>','',...['Helvetica','Helvetica-Bold'].map(f=>'<< /Type /Font /Subtype /Type1 /BaseFont /'+f+' /Encoding /WinAnsiEncoding >>')]
+ const kids=[]
+ pages.forEach((p,i)=>{
+ const stream=p
  const id=objects.length+1;kids.push(id+' 0 R')
  objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+(id+1)+' 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream')
  })
@@ -1105,5 +1116,75 @@ async function enviarPDF(compartir,el){
  download(pdf,pdf.name)
  }catch(e){aviso.textContent='No se pudo generar el archivo. Usá Imprimir y elegí Guardar como PDF.'}
  finally{el.disabled=false}
+}
+
+
+let verCerradas=false,buscaCaso='',obraDescarga=''
+function casos(){
+ return rows.flatMap(r=>r.issues.map(i=>({r,i,sol:i.solution})))
+}
+function incidencias(){
+ const lista=casos(),n=lista.filter(c=>!c.sol).length
+ $('body').innerHTML='<section class="box inner"><div class="row">'+
+ btn('Pendientes ('+n+')','cambiarCasos(false)',verCerradas?'':'primary','alert-circle')+
+ btn('Historial ('+(lista.length-n)+')','cambiarCasos(true)',verCerradas?'primary':'','history')+
+ '<input id="buscarCaso" aria-label="Buscar incidencias" placeholder="Ticket, obra, material o motivo" style="flex:1;min-width:180px" value="'+esc(buscaCaso)+'" oninput="buscaCaso=this.value;pintarCasos()">'+btn('Excel','xlsx()','','download')+'</div><p id="resCasos" class="muted"></p><div id="listaCasos"></div></section>'
+ pintarCasos();icons()
+}
+function cambiarCasos(cerradas){verCerradas=cerradas;buscaCaso='';incidencias()}
+function pintarCasos(){
+ const norm=x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+ const cols=verCerradas?['Ticket','Obra','Material','Incidencia','Informada','Cierre','Resuelta por','Solución']:['Ticket','Obra','Material','Incidencia','Informada','Informada por']
+ const data=casos().filter(c=>!!c.sol===verCerradas).map(({r,i,sol})=>{
+ const motivo=[i.condition,i.note,i.rejected&&numRechazado(i.rejected,r.unit)].filter(Boolean).join(' · ')||'Sin detalle registrado'
+ const values=[r.ticket,r.site,r.desc,motivo,dt(i.stamp||i.when),...(sol?[dt(sol.stamp),sol.actor||'—',sol.note||'Sin detalle registrado']:[i.actor||i.receiver||'—'])]
+ return {r,values,fecha:sol?.stamp||i.stamp||i.when||''}
+ }).filter(c=>norm(c.values.join(' ')).includes(norm(buscaCaso.trim()))).sort((a,b)=>b.fecha.localeCompare(a.fecha))
+ exportData=[cols,...data.map(c=>c.values)]
+ $('resCasos').innerText=data.length+(verCerradas?' incidencias resueltas · Ordenadas por fecha de cierre':' incidencias pendientes · Ordenadas por fecha de aviso')
+ $('listaCasos').innerHTML=table(cols,data.map(({r,values})=>[ticket(r.o)+(!verCerradas&&can(2)?'<br>'+btn(r.issue>1?'Cerrar las '+r.issue+' incidencias':'Cerrar incidencia','movement('+arg(r.key)+',"Resolver")','link'):'') ,...values.slice(1).map(esc)]))
+}
+function numRechazado(q,u){return 'Rechazado · '+q+' '+u}
+function pedidosObra(){return S.orders.filter(o=>o.site===obraDescarga).sort((a,b)=>b.stamp.localeCompare(a.stamp))}
+function barraObra(){
+ const obras=[...new Set(S.orders.map(o=>o.site))].sort((a,b)=>a.localeCompare(b,'es'))
+ if(!obras.includes(obraDescarga))obraDescarga=''
+ $('body').insertAdjacentHTML('afterbegin','<section class="box inner" id="exportObra"><div class="row"><b>Descargar por obra</b><select aria-label="Obra para descargar" id="eligeObra" onchange="obraDescarga=this.value;contarObra()"><option value="">Elegí una obra</option>'+opts(obras,obraDescarga)+'</select>'+btn('Excel de la obra','descargarObra(false,this)','primary','sheet')+btn('PDF de la obra','descargarObra(true,this)','','download')+'</div><small id="cantidadObra" role="status"></small></section>')
+ contarObra()
+}
+function contarObra(){
+ const n=pedidosObra().length
+ $('cantidadObra').innerText=(n?n+' pedidos · ':'')+'Incluye todos los estados y fechas de la obra elegida, sin aplicar los filtros de la tabla.'
+ $('exportObra').querySelectorAll('button').forEach(b=>b.disabled=!n)
+}
+async function descargarObra(pdf,button){
+ const pedidos=pedidosObra()
+ if(!pedidos.length)return
+ const nombre='Pedidos-'+obraDescarga.replace(/[\\/:*?"<>|]/g,'-')+'-'+S.today
+ const detalle=rows.filter(r=>r.site===obraDescarga)
+ button.disabled=true
+ try{
+ if(pdf){
+ const pages=[]
+ for(const o of pedidos)archivoTicket(imprimirTicket(o,false),pages)
+ download(documentoPDF(pages,nombre),nombre+'.pdf')
+ }else{
+ await lib('excel')
+ const book=new ExcelJS.Workbook()
+ function hoja(name,headers,data,widths){
+ const sh=book.addWorksheet(name)
+ sh.addRows([headers,...data])
+ sh.views=[{state:'frozen',xSplit:1,ySplit:1}]
+ sh.autoFilter={from:{row:1,column:1},to:{row:data.length+1,column:headers.length}}
+ sh.columns.forEach((c,i)=>{c.width=widths[i]||19;c.alignment={vertical:'middle',wrapText:true}})
+ const head=sh.getRow(1);head.height=28
+ head.eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF153963'}};c.font={color:{argb:'FFFFFFFF'},bold:true}})
+ }
+ hoja('Pedidos',['Ticket','Obra','Sector','Solicitante','Solicitado','Requerida','Prioridad','Estado','Materiales','Cierre','Observaciones'],pedidos.map(o=>[o.ticket,o.site,o.sector,o.name,dt(o.stamp),dt(o.date),o.priority,ops.general(o),o.lines.length,dt(o.closed),o.note||'']),[25,27,22,24,23,17,16,29,14,23,45])
+ hoja('Suministros',['Ticket','Obra','Material','Especificación','Unidad','Solicitado','Comprado','Enviado','Recibido','En tránsito','Pendiente','Estado','Requerida','Prevista','Proveedor','Último remito','Incidencias abiertas'],detalle.map(r=>[r.ticket,r.site,r.desc,r.attrs||'',r.unit,r.qty,Math.max(r.bought||0,r.sent),r.sent,r.got,r.transit,r.left,ops.estado(r),dt(r.date),dt(r.promise),r.vendor||'',r.slip||'',r.issue]),[25,27,42,32,12,14,14,14,14,14,14,24,17,17,28,26,20])
+ download(new Blob([await book.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),nombre+'.xlsx')
+ }
+ }catch(e){toast('No se pudo descargar la obra. '+e.message)}
+ finally{button.disabled=false}
 }
 

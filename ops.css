@@ -103,3 +103,10 @@
 #pdfAviso{font-size:12px;color:#496383}
 @media(max-width:640px){dialog:has(.pdfBtns)>.between{flex-wrap:wrap}.pdfBtns button{width:100%}}
 
+
+#exportObra{margin-bottom:14px}#exportObra small{display:block;margin-top:9px;color:#526580}#eligeObra{max-width:100%;flex:1;min-width:170px}
+#listaCasos td{white-space:normal;min-width:135px;max-width:330px;overflow-wrap:anywhere;vertical-align:top}
+#listaCasos td:first-child{min-width:175px}
+#listaCasos td:nth-child(4),#listaCasos td:last-child{min-width:200px}
+#listaCasos td button{white-space:normal;text-align:left}
+
