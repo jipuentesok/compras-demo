@@ -1,0 +1,317 @@
+const demoKey='demo-suministros-v1'
+function resetDemo(){if(confirm('¿Reiniciar la prueba en este dispositivo?')){localStorage.removeItem(demoKey);location.reload()}}
+function initial(){
+ const today=new Date(Date.now()-10800000).toISOString().slice(0,10)
+ const items=['Cemento Portland 25 kg','Arena fina','Hierro Ø8 mm','Hierro Ø12 mm','Tierra negra','Césped en rollos','Pintura blanca 20 L'].map((desc,i)=>({id:'MAT-00'+(i+1),desc,active:true,unit:['Bolsa','m³','Barra','Barra','m³','m²','Balde'][i],product:desc.split(' ')[0],cat:['Construcción','Construcción','Estructuras','Estructuras','Jardinería','Jardinería','Pinturas'][i],attrs:i===2?'Diámetro=8 mm':i===3?'Diámetro=12 mm':''}))
+ const site={id:'Obra Central',address:'Calle de ejemplo 123',sectors:'Estructura,Patio,Acceso'}
+ const orders=[1,2].map((n,i)=>({n,ticket:'DEMO-00'+n,by:'obra',name:'Juan Demo',site:site.id,address:site.address,priority:'Normal',sector:'Patio',stamp:new Date().toISOString(),date:today,lines:[{...items[n],qty:6,got:0,sent:i?0:6,state:i?'En gestión':'Despachado',issues:[],events:[]}]}))
+ return {today,orders,items,me:{name:'Juan Demo',id:'obra',role:'Encargado de obra'},permissions:[0,5],config:{days:2},sites:[site],notices:[],rights:['Crear pedidos','','','','','Recibir suministros']}
+}
+async function api(a,b={}){
+ const x=JSON.parse(localStorage.getItem(demoKey))||initial()
+ const now=new Date().toISOString()
+ if(a==='draft')x.draft=b.order
+ else if(a==='submit'){
+ let o=x.orders.find(o=>o.token===b.order.token)
+ if(!o){
+ const n=x.orders.length+1
+ o={...b.order,n,ticket:'DEMO-'+String(n).padStart(3,'0'),by:'obra',name:x.me.name,address:x.sites[0].address,stamp:now,lines:b.order.lines.map(l=>({...l,got:0,sent:0,state:'Recibido',issues:[],events:[]}))}
+ x.orders.unshift(o);delete x.draft
+ }
+ localStorage.setItem(demoKey,JSON.stringify(x));return {ticket:o.ticket}
+ }else if(a==='change'){
+ let r=b.rows[0],o=x.orders.find(t=>t.n===r.n),l=o.lines[r.indices[0]]
+ if(b.action==='Recepción'){
+ let total=b.qty+b.rejected
+ if(!(total>0&&b.qty>=0&&b.rejected>=0&&total<=l.sent-l.got&&b.receiver&&b.when))throw Error('Revisá el saldo y los datos de recepción.')
+ l.got+=b.qty;l.sent-=b.rejected;l.effective=b.when
+ if(b.rejected||b.condition!=='Recibido conforme'||l.got<l.sent)l.issues.push(b)
+ }else if(b.action==='Devolución'){
+ if(!(b.qty>0&&b.qty<=l.got))throw Error('Revisá la cantidad')
+ l.got-=b.qty;l.sent-=b.qty;l.issues.push(b)
+ }
+ l.state=l.issues.length?'Con incidencia':l.got===l.qty?'Recibido conforme':l.got?'Entrega parcial':l.state
+ l.events.push({action:b.action,actor:'obra',note:b.note,qty:b.qty||'',stamp:now})
+ if(o.lines.every(l=>l.state==='Recibido conforme'))o.closed=now
+ }else if(a==='seen')x.notices=[]
+ else if(a!=='read')throw Error('Función fuera de la demo')
+ localStorage.setItem(demoKey,JSON.stringify(x))
+ return x
+}
+
+const $=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),ic=x=>'<i data-lucide="'+x+'"></i>',icons=()=>lucide.createIcons()
+const btn=(t,f,c='',i='')=>'<button type="button" class="'+c+'" onclick="'+esc(f)+'">'+(i?ic(i):'')+esc(t)+'</button>',arg=JSON.stringify
+const opts=(arr,v)=>arr.map(x=>'<option '+(x===v?'selected':'')+'>'+esc(x)+'</option>').join('')
+const field=(k,t,v='',type='text',attr='')=>type==='file'?'':'<label>'+t+(Array.isArray(type)?'<select id="'+k+'" '+attr+'>'+opts(type,v)+'</select>':'<input id="'+k+'" type="'+type+'" value="'+esc(v)+'" '+attr+'>')+'</label>'
+const val=k=>$(k)?.value.trim()||'',values=keys=>Object.fromEntries(keys.split(' ').map(k=>[k,val(k)]))
+const dt=x=>!x?'—':x.length===10?x.split('-').reverse().join('/'):new Date(x+(x.length===16?'-03:00':'')).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).replace(/(\d+)\/(\d+)\/(\d\d),? /,(_,d,m,y)=>d.padStart(2,'0')+'/'+m.padStart(2,'0')+'/20'+y+' ')
+const table=(heads,rows)=>'<div class="scroll"><table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+(rows.length?'':'<p class="inner">Sin registros para mostrar.</p>')+'</div>'
+let S,page=0,filter=-1,rows=[],query='',sortKey='',dir=1,selected=new Set(),filters={},draft,editing,active,view={},shown=[],exportData,revision=0
+const can=i=>S.permissions.includes(i),brand='<div class="brand"><img src="./logo.svg"><div>BLUE STEEL<small>Gestión de Suministros</small></div></div>'
+function toast(t){$('toast').innerText=t;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3500)}
+function pop(t,h){modal.innerHTML='<div class="between"><h2>'+esc(t)+'</h2>'+btn('','modal.close()','','x')+'</div><div id="error" class="danger"></div>'+h;modal.showModal();modal.scrollTop=0;icons()}
+window.onunhandledrejection=e=>{let m=e.reason.message;if(modal.open){$('error').innerText=m;modal.scrollTop=0}else toast(m)}
+async function refresh(a='read',data={}){
+ let n=++revision,x=await api(a,data)
+ if(n!==revision)return
+ S=x;modal.close()
+
+ view=JSON.parse(localStorage.getItem('vista'+S.me.id)||'{}')
+ render()
+}
+const menus=['Inicio','Pedidos','Gestión de suministros','Compras consolidadas','Entregas','Incidencias','Biblioteca de suministros','Obras','Proveedores','Indicadores','Configuración','Historial de pedidos','Notificaciones','Confirmar recepción']
+const glyphs=['layout-dashboard','clipboard-list','package','layers','truck','triangle-alert','book-open','building-2','contact','chart-column','settings','history','bell','package-check']
+function go(p){page=p;query='';filters={};filter=-1;selected.clear();sortKey='';render()}
+const localDay=t=>new Date(Date.parse(t)-10800000).toISOString().slice(0,10)
+const diff=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000),rnd=n=>Math.round(n*1000)/1000
+const state=o=>o.closed?o.lines.every(l=>l.state==='Cancelado')?'Cancelado':'Cerrado':['Con incidencia','Pendiente de aclaración','Entrega parcial','Despachado','Entrega programada','En gestión','En revisión','Reserva','Recibido'].find(s=>o.lines.some(l=>l.state===s))||'Entrega parcial'
+const pill=s=>'<span class="pill" style="--c:'+(/Crítica|incidencia|Vencido/.test(s)?'#ce2945':/Normal|Cerrado|conforme/.test(s)?'#08845f':/Urgente|parcial|Recibido/.test(s)?'#b36006':/revisión|aclaración/.test(s)?'#7745ce':'#2060c9')+'">'+esc(s)+'</span>'
+const metrics=['Pedidos nuevos','En gestión','Urgentes y críticos','Pedidos vencidos','Entregas para hoy','Entregas parciales','Por recibir','Cerrados del mes']
+const match=(r,i)=>[r.state==='Recibido',/gestión|revisión|Reserva/.test(r.state),r.open&&r.priority!=='Normal',r.late>0,r.open&&r.due===S.today,r.open&&r.got>0&&r.left>0,r.transit>0,r.o.closed&&localDay(r.o.closed).startsWith(S.today.slice(0,7))&&state(r.o)==='Cerrado'][i]
+function render(){
+ let u=S.me,all=can(1)
+ rows=S.orders.flatMap(o=>o.lines.map((l,i)=>{
+ let due=l.promise||l.date||o.date,open=!o.closed&&!['Cancelado','Recibido conforme'].includes(l.state)
+ return {...l,o,i,key:o.n+'-'+i,ticket:o.ticket,site:o.site,name:o.name,stamp:o.stamp,priority:o.priority,date:l.date||o.date,due,open,late:open?Math.max(0,diff(S.today,due)):0,days:diff(o.closed?localDay(o.closed):S.today,localDay(o.stamp)),pending:open?rnd(l.qty-l.sent):0,transit:rnd(l.sent-l.got),left:open?rnd(l.qty-l.got):0,issue:l.issues.filter(x=>!x.solution).length}
+ }))
+ let nav=all?[0,1,2,3,4,5,6,7,8,...can(7)?[9]:[],10]:[0,1,4,13,11,6,10]
+ let title=page===0?'Panel de control':!all&&page===1?'Mis pedidos':menus[page]
+ let alerts=rows.filter(r=>r.open&&diff(r.due,S.today)<=S.config.days)
+ let unread=S.notices.filter(n=>!n.seen).length
+ root.innerHTML='<aside>'+brand+btn('Cerrar menú',"document.querySelector('aside').classList.remove('open')",'mobile','x')+nav.map(p=>(p===0?'<label>OPERACIÓN</label>':p===6?'<label>CATÁLOGOS</label>':p===9?'<label>ANÁLISIS Y SISTEMA</label>':'')+btn(!all&&p===1?'Mis pedidos':menus[p],'go('+p+')',p===page?'on':'',glyphs[p])).join('')+'<div style="flex:1"></div>'+btn('Reiniciar demo',"resetDemo()",'','log-out')+'</aside><main><header><div class="row">'+btn('',"document.querySelector('aside').classList.add('open')",'mobile','menu')+'<b>Blue Steel S.A.</b><span class="muted desktop"> / &nbsp; '+menus[page]+'</span></div><div class="row"><span class="desktop muted">'+(S.demo?'Demostración &nbsp; · &nbsp; ':'')+dt(S.today)+'</span>'+btn(unread||'','go(12)','link','bell')+'<span class="avatar">'+esc(u.name.split(' ').map(s=>s[0]).join('').slice(0,2))+'</span><div class="desktop"><b>'+esc(u.name)+'</b><br><small>'+esc(u.role)+'</small></div></div></header><div class="pad"><div class="between"><div><h1>'+title+'</h1><p>'+(page===0?'Seguimiento de pedidos y entregas por obra':esc(u.role))+'</p></div><div class="row">'+(S.draft?btn('Borrador','start(S.draft)'):'')+(can(0)?btn('Nuevo pedido','start()','primary','plus'):'')+'</div></div><div id="body"></div></div></main>'
+ if(page===0&&!all)obraHome()
+ else if(!all&&[1,4,11,13].includes(page))$('body').innerHTML=obraCards(rows.filter(r=>page===1?r.o.by===u.id:page===4?r.open:page===13?r.transit:r.o.closed))
+ else if([0,1,2,4,5,11,13].includes(page))grid()
+ else if(page===3)consolidate()
+ else if(page===9&&can(7))bi()
+ else if(page===12)$('body').innerHTML='<div class="box inner">'+btn('Marcar como leídas',"refresh('seen')")+'<h3>Alertas de entrega</h3>'+alerts.map(r=>ticket(r.o)+' '+esc(r.desc)+' · '+dt(r.due)+'<br>').join('')+'<h3>Actividad</h3>'+S.notices.map(n=>'<hr>'+(n.seen?'Leída':'● Pendiente')+' · '+dt(n.stamp)+' '+ticket(S.orders.find(o=>o.ticket===n.ticket))+' '+esc(n.msg)).join('')+'</div>'
+ else catalog()
+ icons()
+}
+const ticket=o=>btn(o.ticket,'detail('+o.n+')','link')
+const columns={ticket:'Ticket',site:'Obra',desc:'Suministro',qty:'Solicitado',sent:'Enviado',got:'Recibido',pending:'Por enviar',state:'Estado',priority:'Prioridad',date:'Requerida',promise:'Comprometida',buyer:'Responsable',vendor:'Proveedor',transit:'En tránsito',left:'Por cumplir',name:'Solicitante',stamp:'Carga',id:'Código',cat:'Categoría',unit:'Unidad',effective:'Recepción',po:'Orden de compra',type:'Tipo de entrega',transport:'Transporte',slip:'Remito',dispatch:'Despacho',days:'Días',late:'Atraso',internal:'Nota interna',comment:'Comentario',issue:'Incidencias',note:'Observaciones'}
+const statuses=['Recibido','En revisión','Pendiente de aclaración','En gestión','Reserva']
+const count=rs=>new Set(rs.map(r=>r.ticket)).size
+function grid(){
+ let by=page===1||page===11||page===0&&view.by
+ $('body').innerHTML=(page===0?'<div class="cards">'+metrics.map((m,i)=>'<button class="card '+(i===filter?'on':'')+'" onclick="filter=filter==='+i+'?-1:'+i+';grid()"><span class="icon" style="--c:'+['#2066ed','#734bd7','#ed8519','#e43750','#058ca6','#d88b12','#3665cb','#089966'][i]+'">'+ic(['inbox','loader','zap','alarm-clock','calendar-days','package-open','truck','circle-check'][i])+'</span><span>'+m+'<strong>'+count(rows.filter(r=>match(r,i)))+'</strong></span></button>').join('')+'</div>':'')+'<section class="box"><div class="inner"><div class="between"><h2>Seguimiento de pedidos</h2><div class="row">'+(page===0?btn('Por suministro','view.by=false;grid()',by?'':'on','package')+btn('Por ticket','view.by=true;grid()',by?'on':'','files'):'')+'</div></div><br><div class="row"><input placeholder="Buscar ticket, obra o material…" style="flex:1;min-width:180px" value="'+esc(query)+'" oninput="query=this.value;paint()">'+btn('Filtros'+(Object.keys(filters).length?' · '+Object.keys(filters).length:''),'configure(true)','','list-filter')+btn('Columnas','configure(false)','','columns-3')+btn('Excel','xlsx()','','download')+(can(2)&&!by?btn('Editar selección','bulk()','','square-pen'):'')+'</div></div><div id="results"></div></section>'
+ paint();icons()
+}
+function paint(){
+ let by=page===1||page===11||page===0&&view.by
+ let keys=Object.keys(columns).filter(k=>k!=='internal'||can(2))
+ let cols=by?['ticket','site','name','stamp','date','priority','state','desc']:keys.filter(k=>!view.hide?.includes(k))
+ let data=rows.filter(r=>(page!==4||r.open)&&(page!==13||r.transit)&&(page!==11||r.o.closed)&&(page!==5||r.issues.length)&&(filter<0||match(r,filter))&&keys.map(k=>r[k]).join(' ').toLowerCase().includes(query.toLowerCase())&&Object.entries(filters).every(([k,v])=>String(r[k]??'').toLowerCase().includes(v.toLowerCase())))
+ if(by)data=[...new Set(data.map(r=>r.o))].map(o=>({...o,state:state(o),desc:o.lines.length+' renglones',o,late:rows.some(r=>r.o===o&&r.late)}))
+ if(sortKey)data.sort((a,b)=>dir*String(a[sortKey]??'').localeCompare(String(b[sortKey]??''),'es',{numeric:true}))
+ shown=data
+ let headers=cols.map(k=>columns[k]),format=(r,k)=>['stamp','date','promise','dispatch','effective'].includes(k)?dt(r[k]):r[k]??''
+ exportData=[headers,...data.map(r=>cols.map(k=>format(r,k)))]
+ $('results').innerHTML=table([...(by?[]:['<input type="checkbox" onchange="shown.forEach(r=>this.checked?selected.add(r.key):selected.delete(r.key));paint()">']),...headers.map((h,i)=>'<span onclick="dir=sortKey===\''+cols[i]+'\'?-dir:1;sortKey=\''+cols[i]+'\';paint()">'+h+(sortKey===cols[i]?dir===1?' ↑':' ↓':' ↕')+'</span>')],data.map(r=>[...by?[]:['<input type="checkbox" '+(selected.has(r.key)?'checked':'')+' onchange="this.checked?selected.add(\''+r.key+'\'):selected.delete(\''+r.key+'\')">'],...cols.map(k=>{
+ let v=format(r,k)
+ if(k==='ticket')return ticket(r.o)
+ if(k==='state'||k==='priority')return pill(v)+(k==='state'&&r.late?' '+pill('Vencido'):'')
+ if(!by&&r.open&&(k==='promise'?can(3):can(2)&&['buyer','vendor','transport','type','po','internal','comment'].includes(k)))return '<input placeholder="—" list="'+k+'List" type="'+(k==='promise'?'date':'text')+'" value="'+esc(r[k])+'" onchange="inline(\''+r.key+'\',\''+k+'\',this.value)">'
+ return esc(v)+(k==='qty'?' '+esc(r.unit):'')
+ })]))+'<div class="inner muted">'+data.length+' registros · Abrí el ticket para ver movimientos y acciones.</div><datalist id="vendorList">'+opts(S.vendors.map(x=>x.id))+'</datalist>'
+ if(view.freeze!==false)document.querySelectorAll('#results tr').forEach(tr=>Object.assign(tr.children[by?0:1].style,{position:'sticky',left:0,zIndex:tr.parentElement.tagName==='THEAD'?4:1}))
+}
+function configure(f){
+ pop(f?'Filtros combinados':'Vista personal', '<div class="fields">'+Object.entries(columns).filter(([k])=>k!=='internal'||can(2)).map(([k,t])=>f?field('c'+k,t,filters[k]):'<label><span><input style="width:auto" id="c'+k+'" type="checkbox" '+(!view.hide?.includes(k)?'checked':'')+'> '+t+'</span></label>').join('')+'</div>'+(f?btn('Limpiar','filters={};modal.close();grid()'):'<input id="freeze" type="checkbox" '+(view.freeze!==false?'checked':'')+'> Fijar ticket ')+btn('Aplicar','applyView('+f+')','primary'))
+}
+function applyView(f){
+ let keys=Object.keys(columns)
+ if(f)filters=Object.fromEntries(keys.filter(k=>val('c'+k)).map(k=>[k,val('c'+k)]))
+ else{view.hide=keys.filter(k=>k!=='ticket'&&!$('c'+k)?.checked);view.freeze=$('freeze').checked;localStorage.setItem('vista'+S.me.id,arg(view))}
+ modal.close();grid()
+}
+
+async function upload(){return undefined}
+function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+async function fetchFile(id){let f=await api('download',{id});download(new Blob([Uint8Array.from(atob(f.data),x=>x.charCodeAt(0))]),f.name)}
+const file=f=>f?btn(f.name,'fetchFile('+arg(f.id)+')','link','paperclip'):''
+function start(d){
+ if(!S.sites.length)return toast('Primero cargá una obra en Obras.')
+ draft=structuredClone(d||{token:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),lines:[]});step1()
+}
+function step1(){
+ let d=draft
+ pop('Nuevo pedido · 1 de 3','<p>'+esc(S.me.name)+' · El número y la hora se asignan al enviar.</p><div class="fields">'+field('site','Obra',d.site,S.sites.map(s=>s.id),'onchange="siteInfo()"')+'<div id="address"></div><div id="sectors"></div>'+field('date','Fecha requerida',d.date,'date')+field('priority','Prioridad',d.priority,['Normal','Urgente','Crítica'])+field('reason','Justificación de urgencia',d.reason)+field('note','Observaciones',d.note)+field('doc','Documentación','','file')+'</div>'+file(d.file)+btn('Guardar borrador','general(true)')+btn('Elegir suministros','general(false)','primary','arrow-right'));siteInfo();let priority=$('priority');priority.onchange=()=>$('reason').parentElement.style.display=priority.value==='Normal'?'none':'grid';priority.onchange()
+}
+function siteInfo(){let s=S.sites.find(x=>x.id===val('site'));$('address').innerText='Entrega · '+s.address;$('sectors').innerHTML=field('sector','Sector',draft.sector,s.sectors?.split(',').map(x=>x.trim())||['General'])}
+async function general(save){
+ Object.assign(draft,values('site sector date priority reason note'),{file:await upload('doc',draft.file)})
+ if(save)return saveDraft()
+ if(!draft.date||draft.priority!=='Normal'&&!draft.reason)throw Error('Indicá la fecha y justificá las urgencias.')
+ cart()
+}
+const saveDraft=()=>refresh('draft',{order:draft})
+function linesTable(d,edit=false){
+ return table(['Suministro','Cantidad','Fecha','Notas',''],d.lines.map((l,i)=>[esc(l.id||'A revisar')+'<br>'+esc(l.desc),esc(l.qty)+' '+esc(l.unit),dt(l.date||d.date),esc(l.note)+file(l.file),edit?btn('','cart('+i+')','link','pencil')+btn('','draft.lines.splice('+i+',1);cart()','link','trash-2'):'']))
+}
+let choices,manual
+function cart(i=-1,exception=false){
+ editing=i;let l=draft.lines[i]||{};manual=exception||(i>=0&&!l.id)
+ let recent=[...new Set(rows.map(r=>r.id).filter(id=>S.items.some(m=>m.active&&m.id===id)))].slice(0,4)
+ pop('Suministros · 2 de 3',linesTable(draft,true)+'<hr>'+btn(manual?'Volver a biblioteca':'Suministro no encontrado','cart(-1,'+!manual+')','link')+(manual?'<div class="fields">'+field('desc','Descripción para revisión',l.desc)+field('unit','Unidad',l.unit)+'</div>':'<p>Recientes '+recent.map(id=>btn(id,'choose('+arg(id)+')','link')).join('')+'</p><input id="search" placeholder="Código o descripción" oninput="cascade()" style="width:100%"><div class="fields" id="cascade"></div>')+'<div class="fields">'+field('qty','Cantidad',l.qty,'number','min="0.001" step="0.001"')+field('lineDate','Otra fecha requerida',l.date,'date')+field('lineNote','Observaciones',l.note)+field('attachment','Foto o archivo','','file')+'</div>'+btn(i<0?'Agregar al pedido':'Aplicar edición','addLine()','on','plus')+'<hr><div class="row">'+btn('Atrás','step1()')+btn('Guardar borrador','saveDraft()')+btn('Revisar pedido','review()','primary')+'</div>')
+ if(!manual)l.id?choose(l.id):cascade()
+}
+function choose(id){$('search').value=id;cascade();$('chosen').value=id;unitInfo()}
+function cascade(level=0){
+ let source=S.items.filter(m=>m.active&&[m.id,m.desc,m.product,m.cat,m.sub,m.attrs].join(' ').toLowerCase().includes(val('search').toLowerCase()))
+ let html='',j=0
+ function narrow(t,fn){
+ let k='opt'+j,options=[...new Set(source.map(fn).filter(Boolean))],v=j<level?val(k):''
+ j++;if(!options.length)return
+ html+=field(k,t,v,['',...options],'onchange="cascade('+j+')"')
+ if(v)source=source.filter(m=>fn(m)===v)
+ }
+ narrow('Categoría',m=>m.cat);narrow('Producto',m=>m.product)
+ const attrs=m=>Object.fromEntries((m.attrs||'').split(';').map(x=>x.trim().split('=')))
+ if(val('search')||source.length<40||source.every(m=>m.cat===source[0].cat))for(let key of new Set(source.flatMap(m=>Object.keys(attrs(m)).filter(Boolean))))narrow(esc(key),m=>attrs(m)[key])
+ $('cascade').innerHTML=html+'<label class="wide">Variante<select id="chosen" onchange="unitInfo()">'+source.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.id+' · '+m.desc)+'</option>').join('')+'</select></label><div id="unitInfo"></div>';unitInfo()
+}
+function unitInfo(){let m=S.items.find(x=>x.id===val('chosen'));$('unitInfo').innerHTML=m?'Unidad · '+esc(m.unit)+' · '+esc(m.sub)+file(m.image)+file(m.sheet):'Sin coincidencias'}
+async function addLine(){
+ let m=manual?values('desc unit'):S.items.find(x=>x.id===val('chosen'))
+ if(!m?.desc||!m.unit||!(+val('qty')>0))throw Error('Elegí el material e ingresá una cantidad positiva.')
+ let l={...m,qty:+val('qty'),note:val('lineNote'),date:val('lineDate'),file:await upload('attachment',draft.lines[editing]?.file)}
+ draft.lines[editing<0?draft.lines.length:editing]=l;cart()
+}
+function summary(o){return '<h3>'+esc(o.site)+' · '+esc(o.sector)+'</h3><p>'+esc(o.address)+' · '+esc(o.name||S.me.name)+'</p>'+pill(o.priority)+' '+esc(o.reason)+'<h3>Fecha requerida · '+dt(o.date)+'</h3><p>'+esc(o.note)+'</p>'+file(o.file)}
+function review(){if(!draft.lines.length)return $('error').innerText='Agregá al menos un suministro.'
+ pop('Revisión · 3 de 3',summary({...draft,address:S.sites.find(s=>s.id===draft.site).address})+linesTable(draft)+'<hr><div class="row">'+btn('Editar','cart()')+btn('Guardar borrador','saveDraft()')+btn('Confirmar y enviar','sendOrder(this)','primary','send')+'</div>')}
+async function sendOrder(el){el.disabled=true;try{let x=await api('submit',{order:draft});await refresh();detail(S.orders.find(o=>o.ticket===x.ticket).n)}finally{el.disabled=false}}
+function repeat(n){let o=S.orders.find(o=>o.n===n);start({token:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),site:o.site,sector:o.sector,lines:o.lines.map(l=>({id:l.id,qty:l.qty,desc:l.desc,unit:l.unit,...S.items.find(m=>m.id===l.id)}))})}
+function detail(n){
+ let o=S.orders.find(o=>o.n===n)
+ pop(o.ticket,'<p>BLUE STEEL S.A. · SOLICITUD DE SUMINISTROS</p><div class="between">'+pill(state(o))+btn('PDF','print()','','printer')+btn('Repetir pedido','repeat('+n+')','','copy')+'</div><h3>Solicitud · '+dt(o.stamp)+'</h3>'+summary(o)+rows.filter(r=>r.o===o).map(r=>{
+ const action=t=>btn(t,'movement('+arg(r.key)+','+arg(t)+')',t==='Recepción'?'primary':'')
+ return '<hr><h3>'+esc(r.id||'Sin código')+' · '+esc(r.desc)+'</h3>'+pill(r.state)+' '+esc(r.note)+file(r.file)+'<p>Requerida '+dt(r.date)+' · Comprometida '+dt(r.promise)+' · Recibida '+dt(r.effective)+'</p>'+table(['Unidad','Pedido','Enviado','Recibido','Por enviar','En tránsito','Pendiente'],[[esc(r.unit),r.qty,r.sent,r.got,r.pending,r.transit,r.left]])+'<p>'+esc([r.buyer,r.vendor,r.po,r.comment].filter(Boolean).join(' · '))+'</p><div class="row">'+(!o.closed&&r.state!=='Cancelado'?((can(2)||can(3)?action('Gestión'):'')+(can(4)&&r.pending?action('Despacho'):'')+(can(5)&&r.transit?action('Recepción'):'')+(can(5)&&r.got?action('Devolución'):'')+(can(2)&&r.issue?action('Resolver'):'')+action('Comentario')+(can(2)&&!r.sent&&!r.issue?action('Cancelar'):'')+(can(9)&&r.left&&!r.transit&&!r.issue?action('Cierre excepcional'):'')):'')+'</div>'+r.events.map(e=>'<p>'+dt(e.stamp)+' · '+esc(e.actor)+' · <b>'+esc(e.action)+'</b> '+esc(Object.entries(e).filter(([k,v])=>!['action','stamp','actor','file','photo'].includes(k)&&v!=='').map(([k,v])=>(labels[k]||k)+' '+(['promise','date','when'].includes(k)?dt(v):v)).join(' · '))+file(e.file)+file(e.photo)+'</p>').join('')
+ }).join(''))
+}
+const labels={...columns,qty:'Cantidad',date:'Fecha',when:'Fecha',rejected:'Rechazado',condition:'Resultado',receiver:'Recibe',status:'Estado'}
+function movement(key,a){
+ let r=rows.find(x=>x.key===key);active=r
+ let h=''
+ if(a==='Gestión')h=(can(2)?(!r.sent&&!r.issue?field('state','Estado',r.state,['',...statuses]):'')+['buyer','vendor','po','type','transport','internal','comment'].map(k=>field(k,columns[k],r[k],'text',k==='vendor'?'list="vendorList"':'')).join(''):'')+(can(3)?field('promise','Fecha comprometida',r.promise,'date'):'')
+ if(a==='Despacho')h=field('qty','Cantidad a enviar',r.pending,'number')+field('vendor','Proveedor',r.vendor,'text','list="vendorList"')+field('slip','Remito')+field('date','Fecha de despacho',S.today,'date')
+ if(a==='Recepción')h=field('qty','Cantidad conforme',r.transit,'number')+field('rejected','Rechazada o faltante',0,'number')+field('receiver','Recibe',S.me.name)+field('when','Fecha y hora',new Date(Date.now()-10800000).toISOString().slice(0,16),'datetime-local')+field('condition','Estado del material','',['Recibido conforme','Recibido parcialmente','Material incorrecto','Material deteriorado','Faltante de cantidades','Entrega rechazada'])+field('photo','Foto de materiales','','file')
+ if(a==='Devolución')h=field('qty','Cantidad devuelta','','number')
+ pop(a+' · '+r.desc,'<p>'+r.ticket+' · '+esc(r.site)+' · '+esc(r.unit)+'</p><div class="fields">'+h+field('note','Observaciones / motivo')+field('proof','Remito o respaldo','','file')+'</div>'+btn('Volver','detail('+r.o.n+')')+btn('Registrar','commit('+arg(a)+')','primary'))
+}
+async function commit(action){
+ let r=active,b={action}
+ for(let k of 'qty vendor slip date rejected receiver when condition state buyer po type transport internal comment promise note'.split(' '))if($(k)&&(!['promise','state'].includes(k)||val(k)&&val(k)!==r[k]))b[k]=['qty','rejected'].includes(k)?Number(val(k)):val(k)
+ b.file=await upload('proof');b.photo=await upload('photo')
+ await update([r],b);detail(r.o.n)
+}
+async function update(rs,b){
+ let groups=Object.values(Object.groupBy(rs,r=>r.o.n)).map(g=>({n:g[0].o.n,v:g[0].o.v,indices:g.map(r=>r.i)}))
+ await refresh('change',{...b,rows:groups});selected.clear();toast('Cambios guardados')
+}
+function inline(key,k,v){return update(rows.filter(r=>r.key===key),{action:'Gestión',[k]:v})}
+function bulk(){let rs=shown.filter(r=>selected.has(r.key)&&r.open);if(!rs.length)return toast('Seleccioná renglones abiertos')
+ pop('Actualizar '+rs.length+' renglones','<div class="fields">'+field('state','Estado','',['',...statuses])+field('buyer','Responsable')+field('vendor','Proveedor')+'</div>'+btn('Guardar','bulkSave()','primary'))}
+function bulkSave(){return update(shown.filter(r=>selected.has(r.key)&&r.open),{action:'Gestión',...Object.fromEntries(Object.entries(values('state buyer vendor')).filter(x=>x[1]))})}
+
+const schemas={item:{id:'Código',cat:'Categoría',sub:'Subcategoría',product:'Producto',desc:'Descripción',unit:'Unidad',attrs:'Atributos'},site:{id:'Obra',address:'Dirección',sectors:'Sectores separados por coma'},vendor:{id:'Proveedor',contact:'Contacto',email:'Correo',phone:'Teléfono'},user:{id:'Usuario',name:'Nombre',role:'Perfil'}}
+let kind,records,imported,mapped
+function catalog(){
+ kind=({6:'item',7:'site',8:'vendor',10:'user'})[page]
+ let manage=can(kind==='item'?6:kind==='vendor'?2:8)
+ if(kind==='user'&&!manage){$('body').innerHTML='<div class="box inner">'+esc(S.me.role)+'<p>'+S.permissions.map(i=>S.rights[i]).join(' · ')+'</p></div>';return}
+ records=S[kind+'s']
+ let schema=schemas[kind],keys=Object.keys(schema)
+ $('body').innerHTML='<section class="box"><div class="inner row"><input placeholder="Buscar…" id="find" oninput="catalogRows()">'+(manage?btn('Agregar','editRecord()','primary','plus'):'')+(manage&&kind==='item'?btn('Importar Excel o CSV',"$('importFile').click()",'','upload')+'<input type=file hidden id="importFile" accept=".xlsx,.csv" onchange="readBook(this.files[0])">':'')+btn('Excel','xlsx()','','download')+'</div><div id="catalogTable"></div></section>'+(kind==='user'?'<div class="box inner"><h2>Permisos por perfil</h2>'+S.roles.map((r,i)=>btn(r.id,'roleEdit('+i+')')).join('')+'<hr>'+field('days','Alerta anticipada en días ',S.config.days,'number')+btn('Aplicar',"save('config',[{...S.config,days:+val('days')}])")+btn('Auditoría','auditLog()')+'</div>':'')
+ window.catalogRows=()=>{
+ let data=records.filter(r=>Jstr(r).toLowerCase().includes(val('find').toLowerCase()))
+ let headers=[...Object.values(schema),...['item','user'].includes(kind)?['Estado']:[]]
+ exportData=[headers,...data.map(r=>[...keys.map(k=>r[k]||''),...['item','user'].includes(kind)?[r.active?'Activo':'Inactivo']:[]])]
+ $('catalogTable').innerHTML=table([...headers,''],data.map((r,i)=>[...exportData[i+1].map(esc),file(r.image)+file(r.sheet)+(manage?btn('Editar','editRecord('+records.indexOf(r)+')','link'):'')]))
+ };catalogRows()
+}
+const Jstr=JSON.stringify
+function editRecord(i=-1){
+ let r=records[i]||{}
+ pop(i<0?'Nuevo registro':'Editar registro','<div class="fields">'+Object.entries(schemas[kind]).map(([k,t])=>field('rec'+k,t,r[k],k==='role'?S.roles.map(x=>x.id):'text',i>=0&&k==='id'?'disabled':'')).join('')+(['item','user'].includes(kind)?field('enabled','Estado',r.active===false?'Inactivo':'Activo',['Activo','Inactivo']):'')+(kind==='item'?'<p class="wide">Atributos según categoría, por ejemplo Diámetro=12 mm;Longitud=12 m</p>'+field('image','Fotografía','','file')+field('sheet','Ficha técnica','','file'):'')+(kind==='user'?field('password','Contraseña (10 caracteres mínimo)','','password')+'<div class="wide">Obras asignadas '+S.sites.map((s,j)=>'<label><span><input type=checkbox style="width:auto" id="s'+j+'" '+(r.sites?.includes(s.id)?'checked':'')+'>'+esc(s.id)+'</span></label>').join('')+'</div>':'')+'</div>'+btn('Guardar','recordSave('+i+')','primary'))
+}
+const save=(kind,rows)=>refresh('save',{kind,rows})
+async function recordSave(i){
+ let r={...records[i]};for(let k of Object.keys(schemas[kind]))r[k]=val('rec'+k)
+ if($('enabled'))r.active=val('enabled')==='Activo'
+ if(kind==='user'){r.password=val('password');r.sites=S.sites.filter((s,j)=>$('s'+j).checked).map(s=>s.id)}
+ if(kind==='item'){
+ if(records.some(x=>x.id!==r.id&&x.desc.toLowerCase()===r.desc.toLowerCase())&&!confirm('Descripción duplicada. ¿Continuar?'))return
+ r.image=await upload('image',r.image);r.sheet=await upload('sheet',r.sheet)
+ }
+ await save(kind,[r])
+}
+function roleEdit(i){let r=S.roles[i];pop(r.id,S.rights.map((t,j)=>'<p><input type="checkbox" id="p'+j+'" '+(r.rights.includes(j)?'checked':'')+'> '+t+'</p>').join('')+btn('Guardar','roleSave('+i+')','primary'))}
+function roleSave(i){save('role',[{...S.roles[i],rights:S.rights.map((_,j)=>j).filter(j=>$('p'+j).checked)}])}
+async function auditLog(){let logs=await api('audit');pop('Últimos 300 cambios',logs.map(l=>'<details><summary>'+dt(l.stamp)+' · '+esc(l.actor+' · '+l.action+' · '+l.ref)+'</summary><pre>'+esc(arg({antes:l.old,después:l.new},null,2))+'</pre></details>').join(''))}
+async function lib(src){if($(src))return;await new Promise((ok,no)=>{let s=document.createElement('script');s.id=src;s.src='./'+src+'.js';s.onload=ok;s.onerror=no;document.head.append(s)})}
+async function xlsx(data=exportData){
+ await lib('excel');let w=new ExcelJS.Workbook(),sheet=w.addWorksheet('Blue Steel');sheet.addRows(data);sheet.columns.forEach(c=>c.width=24);sheet.getRow(1).font={bold:true};sheet.views=[{state:'frozen',ySplit:1}];download(new Blob([await w.xlsx.writeBuffer()]),'Blue Steel.xlsx')
+}
+const mapping={...schemas.item,active:'Estado'}
+async function readBook(f){
+ if(!f)return
+ if(/csv$/i.test(f.name)){await lib('csv');let result=Papa.parse(await f.text(),{skipEmptyLines:true});if(result.errors.length)throw Error(result.errors[0].message);imported=result.data}
+ else{await lib('excel');let w=new ExcelJS.Workbook();await w.xlsx.load(await f.arrayBuffer());imported=[];w.worksheets[0].eachRow(row=>imported.push(Array.from({length:row.cellCount},(_,i)=>row.getCell(i+1).text)))}
+ let headers=imported[0]
+ pop('Correspondencia de columnas','<p>Los campos sin asignar se incorporan como atributos. Si falta producto se usa la descripción.</p><div class="fields">'+Object.entries(mapping).map(([k,t])=>field('map'+k,t,headers.find(h=>h.toLowerCase().includes(t.toLowerCase())),['',...headers])).join('')+'</div>'+btn('Vista previa','preview()')+'<div id="previewRows"></div>')
+}
+function preview(){
+ let ids=new Set(S.items.map(m=>m.id.toLowerCase())),desc=new Set(S.items.map(m=>m.desc.toLowerCase())),headers=imported[0],map=Object.keys(mapping).map(k=>[k,headers.indexOf(val('map'+k))])
+ mapped=[];let result=imported.slice(1).map((row,i)=>{
+ let m=Object.fromEntries(map.map(([k,j])=>[k,String(row[j]??'').trim()]))
+ m.active=!/inactivo|desactivado|^no$/i.test(m.active);m.product||=m.desc
+ m.attrs=[m.attrs,...headers.map((h,j)=>!map.some(pair=>pair[1]===j)&&row[j]?h+'='+row[j]:'')].filter(Boolean).join(';')
+ let err=!m.id||!m.cat||!m.desc||!m.unit?'Faltan datos':ids.has(m.id.toLowerCase())?'Código repetido':desc.has(m.desc.toLowerCase())?'Descripción repetida':''
+ if(!err){mapped.push(m);ids.add(m.id.toLowerCase());desc.add(m.desc.toLowerCase())}
+ return [i+2,esc(m.id),esc(m.desc),esc(m.unit),err||'Listo']
+ })
+ $('previewRows').innerHTML=table(['Fila','Código','Descripción','Unidad','Resultado'],result)+(mapped.length?btn('Importar '+mapped.length+' válidos',"save('item',mapped)",'primary'):'')
+}
+function consolidate(){
+ let sites=S.sites.map(s=>s.id),groups=Object.values(Object.groupBy(rows.filter(r=>r.pending&&r.id),r=>arg([r.id,r.unit])))
+ exportData=[['Código','Suministro','Unidad',...sites,'Total pendiente','Origen'],...groups.map(g=>[g[0].id,g[0].desc,g[0].unit,...sites.map(s=>rnd(g.reduce((n,r)=>n+(r.site===s?r.pending:0),0))),rnd(g.reduce((n,r)=>n+r.pending,0)),g.map(r=>r.ticket+' · '+r.site).join(', ')])]
+ let html=table(exportData[0].map(esc),exportData.slice(1).map((r,i)=>[...r.slice(0,-1).map(esc),groups[i].map(x=>ticket(x.o)).join(' ')]))
+ $('body').innerHTML='<div class="box inner"><h2>Necesidades por obra</h2><p>Saldo por enviar con igual código y unidad. Se excluyen solicitudes sin código.</p>'+btn('Solicitud de cotización','quote()','primary')+btn('Excel','xlsx()')+html+'</div>'
+}
+function quote(){let data=exportData.slice(1).map(r=>[...r.slice(0,3),r.at(-2),'']);pop('Blue Steel S.A. · Solicitud de cotización','<p>'+dt(S.today)+' · Indicar precio unitario, plazo y condiciones de entrega.</p>'+table(['Código','Descripción','Unidad','Cantidad','Precio'],data.map(r=>r.map(esc)))+btn('PDF','print()')+btn('Excel','quoteExcel()'));window.quoteExcel=()=>xlsx([['Código','Descripción','Unidad','Cantidad','Precio'],...data])}
+function bi(){
+ $('body').innerHTML='<div class="box inner"><div class="fields">'+field('from','Desde','','date')+field('to','Hasta','','date')+['site','name','vendor','cat','buyer'].map(k=>field('b'+k,columns[k],'',['',...new Set(rows.map(r=>r[k]).filter(Boolean))])).join('')+'</div>'+btn('Aplicar','stats()','primary')+btn('Limpiar','bi()')+'</div><div id="stats"></div>';stats()
+}
+function stats(){
+ let data=rows.filter(r=>(!val('from')||localDay(r.stamp)>=val('from'))&&(!val('to')||localDay(r.stamp)<=val('to'))&&['site','name','vendor','cat','buyer'].every(k=>!val('b'+k)||r[k]===val('b'+k)))
+ let orders=[...new Set(data.map(r=>r.o))],n=orders.length,urgent=count(data.filter(r=>r.priority!=='Normal')),received=data.filter(r=>r.effective),complete=received.filter(r=>r.qty===r.got),events=data.flatMap(r=>r.events),deliveries=events.filter(e=>e.action==='Recepción'),issues=data.flatMap(r=>r.issues)
+ let pct=(a,b)=>b?(a*100/b).toFixed(1)+' %':'—',avg=xs=>xs.length?(xs.reduce((a,b)=>a+b,0)/xs.length).toFixed(1):'—'
+ let hours=(a,b)=>(Date.parse(a)-Date.parse(b))/36e5
+ let measures=[['Pedidos generados',n],['Abiertos',orders.filter(o=>!o.closed).length],['Cerrados',orders.filter(o=>state(o)==='Cerrado').length],['Pendientes',count(data.filter(r=>r.left))],['Vencidos',count(data.filter(r=>r.late))],['Urgentes y críticos',urgent],['Urgencias / pedidos',pct(urgent,n)],['Renglones pendientes',data.filter(r=>r.left).length],['Renglones parciales',data.filter(r=>r.got&&r.left).length],['Incidencias',issues.length],['Horas hasta primera gestión',avg(orders.map(o=>hours(o.lines.flatMap(l=>l.events).filter(e=>['Gestión','Despacho'].includes(e.action)).map(e=>e.stamp).sort()[0],o.stamp)).filter(Number.isFinite))],['Horas hasta entrega completa',avg(complete.map(r=>hours(r.effective+'-03:00',r.stamp)))],['Horas hasta cierre',avg(orders.filter(o=>o.closed).map(o=>hours(o.closed,o.stamp)))],['A tiempo / comprometidas completas',pct(complete.filter(r=>r.promise&&r.effective.slice(0,10)<=r.promise).length,complete.filter(r=>r.promise).length)],['A tiempo / requeridas completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.date).length,complete.length)],['Completas a tiempo / vencidas o completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.due).length,data.filter(r=>r.late||r.got===r.qty).length)],['Recepciones por pedido',n?(deliveries.length/n).toFixed(2):'—'],['Reprogramaciones',data.reduce((n,r)=>n+Math.max(0,r.events.filter(e=>e.promise).length-1),0)],['Recepciones con incidencia',pct(issues.filter(x=>x.action==='Recepción').length,deliveries.length)]]
+ $('stats').innerHTML='<div class="cards">'+measures.map(([t,v])=>'<div class="card">'+t+'<strong style="color:'+(!String(v).includes('%')?'':parseFloat(v)>=90?'#078664':'#bb6116')+'">'+v+'</strong></div>').join('')+'</div>'+[['Pedidos por obra','site',data],['Urgencias por obra','site',data.filter(r=>r.priority!=='Normal')],['Materiales más solicitados','desc',data],['Evolución mensual','month',data]].map(([t,k,rs])=>'<div class="box inner"><h2>'+t+'</h2>'+Object.entries(Object.groupBy(rs,r=>k==='month'?localDay(r.stamp).slice(0,7):r[k])).sort((a,b)=>k==='month'?a[0].localeCompare(b[0]):count(b[1])-count(a[1])).map(([s,g])=>'<details><summary>'+esc(s)+' · '+count(g)+' pedidos</summary>'+[...new Set(g.map(r=>ticket(r.o)))].join(' ')+'</details><div class="bar" style="width:'+count(g)*100/n+'%"></div>').join('')+'</div>').join('')
+}
+refresh()
+setInterval(async()=>{
+ if(!S?.me||modal.open||document.hidden||document.activeElement.matches('input,select')||selected.size)return
+ let n=revision,x=await api('read')
+ if(n===revision&&!modal.open&&!selected.size&&!document.activeElement.matches('input,select')&&arg(x)!==arg(S)){if(!x.me)return refresh();S=x;render()}
+},7000)
+
+
+
+
+function obraHome(){
+ let panel=document.querySelector('.pad>.between')
+ panel.classList.add('obraTop')
+ panel.querySelector('h1').innerText='Hola, '+S.me.name.split(' ')[0]
+ panel.querySelector('p').innerText='Encargado de obra · '+S.sites.map(s=>s.id).join(', ')
+ $('body').innerHTML='<div class="cards shortcuts">'+[1,4,13,11].map((p,i)=>'<button class="card" onclick="go('+p+')"><span class="icon" style="--c:'+['#2362dd','#be6409','#03866b','#7050cf'][i]+'">'+ic(glyphs[p])+'</span>'+['Mis pedidos','Entregas pendientes','Confirmar recepción','Historial de pedidos'][i]+'</button>').join('')+'</div><div class="between"><h2>Próximas entregas</h2>'+btn('Ver todas','go(4)','link')+'</div>'+obraCards(rows.filter(r=>r.open).sort((a,b)=>Number(!!b.transit)-Number(!!a.transit)||a.due.localeCompare(b.due)).slice(0,3))
+}
+function obraCards(rs){
+ return rs.map(r=>'<section class="box inner obraCard"><div class="between">'+ticket(r.o)+pill(r.state)+'</div><h3>'+esc(r.desc)+'</h3><p>'+esc(r.site)+' · '+(r.promise?'Comprometida':'Requerida')+' '+dt(r.due)+'</p><div class="between"><b>'+esc(r.transit||r.left)+' '+esc(r.unit)+' '+(r.transit?'en tránsito':'pendientes')+'</b>'+(r.transit&&can(5)?btn('Recibir','movement('+arg(r.key)+',"Recepción")','on','package-check'):btn('Ver detalle','detail('+r.o.n+')','link','chevron-right'))+'</div></section>').join('')||'<p class="inner">Sin registros para mostrar.</p>'
+}
+
+
+
