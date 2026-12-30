@@ -39,7 +39,7 @@ const ops=(()=>{
  if(diff(S.today,localDay(modified))>=cfg.idle)alerts.push('Sin actividad')
  if(r.transit)alerts.push('En tránsito')
  }
- const aviso=late?'Atraso '+late+' d':open&&remain<=cfg.near?remain===0?'Vence hoy':'En '+remain+' d':''
+ const aviso=late?'Atraso '+late+' d':open&&Number.isFinite(remain)?remain===0?'Vence hoy':'En '+remain+(remain===1?' día':' días'):''
  const timely=state==='Cancelado'?'—':state==='Recibido'?r.effective?r.effective.slice(0,10)<=r.date?'En fecha':'Fuera de fecha':'Sin fecha':S.today>r.date?'Incumplida':'Pendiente'
  return {...r,state,open,bought,buy,ship,late,remain:open?remain:'',alerts,aviso,modified,actor:ultimo?.actor||r.name,closed:r.o.closed,days:diff(limite,localDay(r.stamp)),timely,pct:rnd(100*r.got/r.qty),firstPromise:r.firstPromise||r.events.find(e=>e.promise)?.promise||r.promise,price:r.price||'',general:general(r.o)}
  }
@@ -125,7 +125,7 @@ const ops=(()=>{
  const v=iso?dt(iso):''
  t='<div class="opFecha"><input type="text" autocomplete="off" inputmode="numeric" data-i="'+i+'" data-j="'+j+'" aria-label="Prevista '+esc(r.ticket)+'" placeholder="dd/mm/aaaa" title="Día/mes/año · Enter para confirmar" value="'+esc(v)+'" onfocus="this.select()" onblur="ops.fecha(this)"><input type="date" tabindex="-1" aria-label="Calendario '+esc(r.ticket)+'" value="'+esc(iso)+'" onchange="ops.calendario(this)"></div>'
  }
- if(c==='promise'&&r.aviso)t+='<small class="'+(r.late?'atraso':'cerca')+'">'+esc(r.aviso)+'</small>'
+ if((c==='promise'||c==='date'&&!cfg.cols.includes('promise'))&&r.aviso)t+='<small title="Según la fecha '+(r.promise?'prevista':'requerida por obra')+'" class="'+(r.late?'atraso':r.remain<=cfg.near?'cerca':'muted')+'">'+esc(r.aviso)+'</small>'
  if(c==='state'&&r.alerts.length)t+='<small class="infoOp" title="'+esc(r.alerts.join(' · '))+'">'+esc(r.alerts[0])+'</small>'
  return '<td data-c="'+c+'" data-i="'+i+'" data-j="'+j+'" tabindex="'+(editable(r,c)?'-1':'0')+'" title="'+tip+'">'+t+'</td>'
  }
