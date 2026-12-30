@@ -110,3 +110,140 @@
 #listaCasos td:nth-child(4),#listaCasos td:last-child{min-width:200px}
 #listaCasos td button{white-space:normal;text-align:left}
 
+
+/* Identidad visual de pantalla. Mantener independientes los estilos de impresión. */
+@media screen {
+ :root{--tinta:#102b4c;--azul:#165ad6;--borde:#d9e3ee;--sombra:0 2px 4px #112d5005,0 5px 16px #163c6c06;accent-color:var(--azul)}
+ body{background:#f3f6fa;color:var(--tinta);font-family:"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+ h1,h2,h3{color:#102947;letter-spacing:-.025em}
+ .muted,small,p{color:#536981}
+ aside{background:linear-gradient(165deg,#112e52,#0c2241 62%,#091b35);box-shadow:2px 0 8px #12335c0a}
+ aside .brand{letter-spacing:.04em}
+ aside .brand img{border-radius:10px;background:white}
+ aside .brand small{color:#b1c9e5}
+ aside label{color:#84abd3;letter-spacing:1.35px}
+ aside button{color:#d7e5f6;border-radius:8px}
+ aside button svg{color:#9cbbdf}
+ aside button:hover{background:#ffffff10}
+ aside button.on{background:linear-gradient(105deg,#195dd5,#214faf);box-shadow:inset 3px 0 #70d4ff;font-weight:600}
+ aside button.on svg,aside button:hover svg{color:white}
+ aside button:last-child{border-top:1px solid #ffffff20;padding-top:15px}
+ header{box-shadow:0 1px 3px #10294705}
+ .avatar{background:#e4efff;color:#174dad;border:1px solid #cedffc}
+ button,input,select,textarea{border-color:var(--borde);border-radius:9px}
+ button{font-weight:600}
+ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #3176e6;outline-offset:2px}
+ input::placeholder{color:#687d95;opacity:1}
+ .primary{background:#165bdb;border-color:#1554ca;box-shadow:0 2px 4px #164bb51c}
+ .primary:hover{background:#1149b6}
+ .link{color:#1455bf}
+ .box,.card,.obox{border-color:#dce5ef;box-shadow:var(--sombra);border-radius:13px}
+ .card:hover,#resumenOp button:hover{border-color:#9cbcee;background:#f7fbff}
+ dialog{box-shadow:0 28px 90px #061d4140,0 4px 16px #112d501c;border:0;border-radius:18px}
+ dialog::backdrop{background:#071c39a1}
+ dialog>.between:first-child,#opPanel>.between:first-child{border-bottom:1px solid #e0e7f1;padding-bottom:12px;margin-bottom:15px}
+ dialog>.between h2,#opPanel>.between h3{margin:0}
+ .fields input,.fields select,#opPanel label input:not([type=checkbox]),#opPanel label select{background:#f8fafd;border-color:#d5e0ed}
+ .fields label,#opPanel label{color:#405673;font-weight:600}
+ .fields input:focus,#opPanel input:focus{background:white}
+ .scroll,#planilla,#opTabs,#opBar,#opTools{scrollbar-width:thin;scrollbar-color:#adbed5 #eef3fa}
+ th{background:#eef3f9;color:#3c5677}
+ td,th{border-bottom-color:#e2eaf2}
+ #toast{box-shadow:0 5px 22px #10294726}
+ body #perfiles{background:#102947;gap:5px;padding:6px 10px}
+ body #perfiles button{min-height:36px;padding:6px 12px;font-size:13px;background:#ffffff12;border:1px solid #ffffff1f}
+ body #perfiles button[aria-pressed=true]{background:#fff;color:#133663}
+ body #perfiles small{font-size:10px;letter-spacing:1.3px;margin-right:7px;color:#bdd4f0}
+ body #perfiles button:last-child{padding:3px 9px;font-size:19px}
+ #githubDemo{background:#eaf1fd!important;color:#34527a;padding:2px 10px!important;gap:8px}
+ #githubDemo .link{min-height:32px}
+ #githubDemo small{font-size:11px}
+ .opMain .pad{padding:13px 16px}
+ .opMain h1{font-size:23px;letter-spacing:-.65px}
+ .pad>.between:first-child .primary{padding:10px 16px}
+ #mesa{margin-top:12px}
+ #resumenOp{gap:9px}
+ #resumenOp button{padding:11px 10px;gap:8px;box-shadow:var(--sombra);border-radius:11px;min-width:0}
+ #resumenOp button svg{width:31px;height:31px;padding:6px;border-radius:9px;background:color-mix(in srgb,var(--c) 9%,white)}
+ #resumenOp span{color:#41566f;font-weight:600}
+ #resumenOp strong{font-size:22px;letter-spacing:-.7px}
+ #resumenOp .on{background:color-mix(in srgb,var(--c) 5%,white);border-color:color-mix(in srgb,var(--c) 50%,white)}
+ #opTabs{padding:8px 0;gap:2px}
+ #opTabs button,#opBar button,#opTools button{flex:none}
+ #opTabs button{color:#4e637e;border:0;border-radius:8px;padding:8px 7px}
+ #opTabs button:hover{background:#e5edf8}
+ #opTabs b{background:#e4ebf4;color:#455f81;font-size:10px}
+ #opTabs .activo{background:#dceaff;color:#104ab1}
+ #opTabs .activo b{background:#1856bd;color:white}
+ #opTools{padding:10px;gap:6px}
+ #opTools :is(button,select):hover{border-color:#abc5e9}
+ #opTools #opQuery{padding-left:30px;background:#f6f9fd url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23546e8d' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='m15 15 6 6'/%3E%3C/svg%3E") no-repeat 9px center}
+ #planilla th{background:#e9eff7;border-bottom:1px solid #cbd9ea}
+ #planilla th button{color:#304968;font-weight:650}
+ #planilla th button:first-child{font-size:11px}
+ #planilla th[aria-sort]:not([aria-sort=none]){box-shadow:inset 0 -2px #3475d9;background:#e1edff}
+ #planilla td{color:#233f61}
+ #planilla tr[data-key]:nth-child(even):not(.seleccion){background:#fbfcfe}
+ #planilla tr[data-key]:not(.seleccion):hover{background:#f0f6ff}
+ #planilla tr[data-key].seleccion{background:#e5efff}
+ #planilla tr[data-key].seleccion td:first-child{box-shadow:inset 3px 0 var(--azul)}
+ #planilla td[data-c=desc]{font-weight:500}
+ #planilla td[data-c=ticket] button{color:#1456b4;font-weight:650}
+ #planilla td input:not([type=checkbox]):not([type=date]){background:#f4f8fd;border-color:#e0e9f5;border-radius:6px}
+ #planilla td input:not([type=checkbox]):not([type=date]):hover{border-color:#a6bfe1}
+ #planilla td input:not([type=checkbox]):not([type=date]):focus{background:white;outline:2px solid #3478e8;outline-offset:-1px}
+ #planilla td:is([data-c=bought],[data-c=sent],[data-c=got],[data-c=transit]),#planilla td:is([data-c=bought],[data-c=sent],[data-c=got]) input{text-align:center}
+ #planilla td[data-c=state] .obadge{white-space:normal;line-height:1.2}
+ #planilla .obadge,.obraCard .obadge{background:color-mix(in srgb,var(--c) 9%,white);border-radius:7px;font-weight:600}
+ #planilla :is(.prioridad,.atraso,.cerca){font-weight:600}
+ #opFoot{background:#fafcff;color:#4e627d;padding:6px 11px}
+ #opPanel{border-left:1px solid #d4e2f1;box-shadow:-10px 0 40px #132f5226}
+ .osaldos{gap:7px}.osaldos div{border-radius:9px;color:#4e637b}.osaldos strong{font-size:16px;color:#163a68;margin-top:4px}
+ .obraCard{border-left:3px solid #87b3ef}
+ .obraCard h3{font-size:16px}
+ .obraCard p{line-height:1.45}
+ .shortcuts .card{font-weight:600}
+ .shortcuts .icon{border-radius:12px}
+}
+@media screen and (min-width:1180px){
+ body #perfiles{height:48px;justify-content:flex-start;padding-left:20px}
+ body #githubDemo{position:absolute;top:0;right:12px;height:48px;max-width:53vw;background:transparent!important;flex-wrap:nowrap}
+ #githubDemo .link{color:#dfebff}#githubDemo .link:hover{background:#ffffff15}#githubDemo small{color:#bcd1e9}
+ body:has(#perfiles) #planilla{height:max(310px,calc(100dvh - 391px))}
+ body:has(#perfiles) #opBar:not(:empty)+#planilla{height:max(270px,calc(100dvh - 438px))}
+}
+@media screen and (max-width:1260px){
+ #resumenOp button{padding:9px 6px;gap:5px}
+ #resumenOp button svg{width:25px;height:25px;padding:4px}
+ #resumenOp strong{font-size:19px}
+}
+@media screen and (max-width:960px){
+ header{height:59px}
+ .opMain .pad{padding:10px}
+ .opMain h1{font-size:18px;letter-spacing:-.5px}
+ #resumenOp{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ #opTabs button{min-height:39px}
+ #opFoot{flex-wrap:wrap}
+ #opPanel{padding:15px}
+ .pad:has(.obraTop){padding:16px}
+ .obraTop{padding:18px;border-radius:16px;background:linear-gradient(115deg,#102d53,#174a87);box-shadow:0 5px 14px #0c357419}
+ .obraTop h1{color:white;font-size:23px}
+ .obraTop p,.obraTop .muted{color:#d0e4ff}
+ .obraTop .row .primary{background:white;color:#124fae;border-color:white;padding:12px}
+ .shortcuts .card{gap:10px;padding:14px}
+ .obraCard{padding:15px}
+}
+@media screen and (max-width:520px){
+ #resumenOp button{display:grid;justify-items:start;gap:3px;padding:8px 9px}
+ #resumenOp span{font-size:11px}
+ #resumenOp strong{font-size:20px}
+ .opMain h1{font-size:16px}
+ .opMain .pad>.between:first-child .primary{font-size:12px;padding:9px}
+ #planilla{height:max(330px,calc(100dvh - 423px))}
+ #opTools{padding:7px}
+ #opBar:not(:empty)+#planilla{height:max(300px,calc(100dvh - 482px))}
+ #githubDemo{gap:4px}
+ #githubDemo small{font-size:10px}
+ #toast{left:12px;right:12px;bottom:12px}
+}
+
