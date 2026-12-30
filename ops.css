@@ -621,3 +621,16 @@ body #githubDemo{left:calc(var(--rail) + 385px)}
 .azul body:not(:has(#perfiles)) #root header{justify-content:space-between}
 }
 
+
+@media screen {
+.pedidoX{border:1px solid #d5e3f1;background:#f4f8fc;border-radius:8px;padding:12px;margin-bottom:14px}
+.pedidoX>.row{margin:0 0 8px}
+.pedidoX small{display:block;line-height:1.5}
+#pedidoXPrev .scroll{max-height:32vh;margin-bottom:12px}
+#pedidoXPrev td{min-width:84px;overflow-wrap:anywhere}
+#pedidoXPrev td:first-child{min-width:38px}
+#pedidoXPrev td:last-child{min-width:165px}
+#pedidoXPrev:not(:empty){margin-top:10px}
+#pedidoXPrev button{margin:3px}
+}
+

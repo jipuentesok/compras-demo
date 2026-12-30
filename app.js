@@ -654,13 +654,13 @@ async function general(save){
 }
 const saveDraft=()=>refresh('draft',{order:draft})
 function linesTable(d,edit=false){
- return table(['Suministro','Cantidad','Fecha','Notas',''],d.lines.map((l,i)=>[esc(l.id||'A revisar')+'<br>'+esc(l.desc),esc(l.qty)+' '+esc(l.unit),dt(l.date||d.date),esc(l.note)+file(l.file),edit?btn('','cart('+i+')','link','pencil')+btn('','draft.lines.splice('+i+',1);cart()','link','trash-2'):'']))
+ return table(['Suministro','Cantidad','Fecha','Notas',''],d.lines.map((l,i)=>[esc(l.id||'A revisar')+'<br>'+esc(l.desc),esc(l.qty)+' '+esc(l.unit),dt(l.date||d.date),(l.note?.startsWith('Aclarar ·')?'<strong class="infoOp">'+esc(l.note)+'</strong>':esc(l.note))+file(l.file),edit?btn('','cart('+i+')','link','pencil')+btn('','draft.lines.splice('+i+',1);cart()','link','trash-2'):'']))
 }
 let choices,manual
 function cart(i=-1,exception=false){
  editing=i;let l=draft.lines[i]||{};manual=exception||(i>=0&&!l.id)
  let recent=[...new Set(rows.map(r=>r.id).filter(id=>S.items.some(m=>m.active&&m.id===id)))].slice(0,4)
- pop('Suministros · 2 de 3',linesTable(draft,true)+'<hr>'+btn(manual?'Volver a biblioteca':'Suministro no encontrado','cart(-1,'+!manual+')','link')+(manual?'<div class="fields">'+field('desc','Descripción para revisión',l.desc)+field('unit','Unidad',l.unit)+'</div>':'<p>Recientes '+recent.map(id=>btn(id,'choose('+arg(id)+')','link')).join('')+'</p><input id="search" placeholder="Código o descripción" oninput="cascade()" style="width:100%"><div class="fields" id="cascade"></div>')+'<div class="fields">'+field('qty','Cantidad',l.qty,'number','min="0.001" step="0.001"')+field('lineDate','Otra fecha requerida',l.date,'date')+field('lineNote','Observaciones',l.note)+field('attachment','Foto o archivo','','file')+'</div>'+btn(i<0?'Agregar al pedido':'Aplicar edición','addLine()','on','plus')+'<hr><div class="row">'+btn('Atrás','step1()')+btn('Guardar borrador','saveDraft()')+btn('Revisar pedido','review()','primary')+'</div>')
+ pop('Suministros · 2 de 3',(i<0?pedidoExcel.controles():'')+linesTable(draft,true)+'<hr>'+btn(manual?'Volver a biblioteca':'Suministro no encontrado','cart(-1,'+!manual+')','link')+(manual?'<div class="fields">'+field('desc','Descripción para revisión',l.desc)+field('unit','Unidad',l.unit)+'</div>':'<p>Recientes '+recent.map(id=>btn(id,'choose('+arg(id)+')','link')).join('')+'</p><input id="search" placeholder="Código o descripción" oninput="cascade()" style="width:100%"><div class="fields" id="cascade"></div>')+'<div class="fields">'+field('qty','Cantidad',l.qty,'number','min="0.001" step="0.001"')+field('lineDate','Otra fecha requerida',l.date,'date')+field('lineNote','Observaciones',l.note)+field('attachment','Foto o archivo','','file')+'</div>'+btn(i<0?'Agregar al pedido':'Aplicar edición','addLine()','on','plus')+'<hr><div class="row">'+btn('Atrás','step1()')+btn('Guardar borrador','saveDraft()')+btn('Revisar pedido','review()','primary')+'</div>')
  if(!manual)l.id?choose(l.id):cascade()
 }
 function choose(id){$('search').value=id;cascade();$('chosen').value=id;unitInfo()}
@@ -897,16 +897,27 @@ function compararJefes(data){
  pintarJefes()
 }
 
+function contratados(r){
+ const nombres=new Set(),eventos=r.events||[]
+ for(let i=0;i<eventos.length;i++){
+ const e=eventos[i]
+ if(e.action==='Compra'&&eventos[i+1]?.action==='Deshacer')continue
+ if(e.vendor&&['Compra','Despacho','Entrega directa'].includes(e.action)&&e.qty>0)nombres.add(e.vendor.trim())
+ }
+ if(!nombres.size&&r.vendor&&(r.sent>0||r.bought>0||r.po?.trim()&&r.state!=='Cancelado'))nombres.add(r.vendor.trim())
+ nombres.delete('')
+ return [...nombres]
+}
 function bi(){
- $('body').innerHTML='<div class="box inner"><div class="fields">'+field('from','Desde',fechaRelativa(S.today,-13),'date')+field('to','Hasta',S.today,'date')+['site','name','vendor','cat','buyer'].map(k=>field('b'+k,columns[k],'',['',...new Set(rows.map(r=>r[k]).filter(Boolean))])).join('')+'</div>'+'<label><input type=checkbox id=soloSim onchange=stats()> Solo casos SIM</label> '+btn('Aplicar','stats()','primary')+btn('Últimos 14 días','bi()')+btn('Todo el historial','historialDemo()')+'</div><div id="stats"></div>';stats()
+ $('body').innerHTML='<div class="box inner"><div class="fields">'+field('from','Desde',fechaRelativa(S.today,-13),'date')+field('to','Hasta',S.today,'date')+['site','name','vendor','cat','buyer'].map(k=>field('b'+k,columns[k],'',['',...new Set(rows.flatMap(r=>k==='vendor'?[r.vendor,...contratados(r)]:[r[k]]).filter(Boolean))])).join('')+'</div>'+'<label><input type=checkbox id=soloSim onchange=stats()> Solo casos SIM</label> '+btn('Aplicar','stats()','primary')+btn('Últimos 14 días','bi()')+btn('Todo el historial','historialDemo()')+'</div><div id="stats"></div>';stats()
 }
 function stats(){
- let data=rows.filter(r=>(!$('soloSim')?.checked||r.o.muestra)&&(!val('from')||localDay(r.stamp)>=val('from'))&&(!val('to')||localDay(r.stamp)<=val('to'))&&['site','name','vendor','cat','buyer'].every(k=>!val('b'+k)||r[k]===val('b'+k)))
+ let data=rows.filter(r=>(!$('soloSim')?.checked||r.o.muestra)&&(!val('from')||localDay(r.stamp)>=val('from'))&&(!val('to')||localDay(r.stamp)<=val('to'))&&['site','name','vendor','cat','buyer'].every(k=>!val('b'+k)||r[k]===val('b'+k)||k==='vendor'&&contratados(r).includes(val('bvendor'))))
  let orders=[...new Set(data.map(r=>r.o))],n=orders.length,urgent=count(data.filter(r=>r.priority!=='Normal')),received=data.filter(r=>r.effective),complete=received.filter(r=>r.qty===r.got),events=data.flatMap(r=>r.events),deliveries=events.filter(e=>e.action==='Recepción'),issues=data.flatMap(r=>r.issues)
  let pct=(a,b)=>b?(a*100/b).toFixed(1)+' %':'—',avg=xs=>xs.length?(xs.reduce((a,b)=>a+b,0)/xs.length).toFixed(1):'—'
  let hours=(a,b)=>(Date.parse(a)-Date.parse(b))/36e5
  let measures=[['Pedidos generados',n],['Abiertos',orders.filter(o=>!o.closed).length],['Cerrados',orders.filter(o=>state(o)==='Cerrado').length],['Pendientes',count(data.filter(r=>r.left))],['Vencidos',count(data.filter(r=>r.late))],['Urgentes y críticos',urgent],['Urgencias / pedidos',pct(urgent,n)],['Renglones pendientes',data.filter(r=>r.left).length],['Renglones parciales',data.filter(r=>r.got&&r.left).length],['Incidencias',issues.length],['Horas hasta primera gestión',avg(orders.map(o=>hours(o.lines.flatMap(l=>l.events).filter(e=>['Editar','Comenzar gestión','Compra','Gestión','Despacho','Entrega directa'].includes(e.action)).map(e=>e.stamp).sort()[0],o.stamp)).filter(Number.isFinite))],['Horas hasta entrega completa',avg(complete.map(r=>hours(r.effective+'-03:00',r.stamp)))],['Horas hasta cierre',avg(orders.filter(o=>o.closed).map(o=>hours(o.closed,o.stamp)))],['A tiempo / comprometidas completas',pct(complete.filter(r=>r.promise&&r.effective.slice(0,10)<=r.promise).length,complete.filter(r=>r.promise).length)],['A tiempo / requeridas completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.date).length,complete.length)],['Completas a tiempo / vencidas o completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.due).length,data.filter(r=>r.late||r.got===r.qty).length)],['Recepciones por pedido',n?(deliveries.length/n).toFixed(2):'—'],['Reprogramaciones',data.reduce((n,r)=>n+Math.max(0,r.events.filter(e=>e.promise).length-1),0)],['Recepciones con incidencia',pct(issues.filter(x=>x.action==='Recepción').length,deliveries.length)]]
- $('stats').innerHTML=resumenObras(data,orders)+'<div class="cards">'+measures.map(([t,v])=>'<div class="card">'+t+'<strong style="color:'+(!String(v).includes('%')?'':parseFloat(v)>=90?'#078664':'#bb6116')+'">'+v+'</strong></div>').join('')+'</div>'+[['Pedidos por obra','site',data],['Pedidos por solicitante','name',data],['Urgencias por obra','site',data.filter(r=>r.priority!=='Normal')],['Materiales más solicitados','desc',data],['Evolución mensual','month',data]].map(([t,k,rs])=>'<div class="box inner"><h2>'+t+'</h2>'+Object.entries(rs.reduce((m,r)=>{const key=k==='month'?localDay(r.stamp).slice(0,7):r[k];(m[key]??=[]).push(r);return m},Object.create(null))).sort((a,b)=>k==='month'?a[0].localeCompare(b[0]):count(b[1])-count(a[1])).map(([s,g])=>'<details><summary>'+esc(s)+' · '+count(g)+' pedidos</summary>'+[...new Set(g.map(r=>ticket(r.o)))].join(' ')+'</details><div class="bar" style="width:'+count(g)*100/n+'%"></div>').join('')+'</div>').join('')
+ $('stats').innerHTML=resumenObras(data,orders)+'<div class="cards">'+measures.map(([t,v])=>'<div class="card">'+t+'<strong style="color:'+(!String(v).includes('%')?'':parseFloat(v)>=90?'#078664':'#bb6116')+'">'+v+'</strong></div>').join('')+'</div>'+[['Pedidos por obra','site',data],['Pedidos por solicitante','name',data],['Urgencias por obra','site',data.filter(r=>r.priority!=='Normal')],['Proveedores más contratados','contratado',data.flatMap(r=>contratados(r).filter(v=>!val('bvendor')||v===val('bvendor')).map(contratado=>({...r,contratado})))],['Evolución mensual','month',data]].map(([t,k,rs])=>'<div class="box inner"><h2>'+t+'</h2>'+(k==='contratado'?'<p>'+(rs.length?'Pedidos únicos por proveedor con orden de compra, compra o despacho registrado. Abrí cada nombre para ver los tickets.':'Sin contrataciones para los filtros seleccionados.')+'</p>':'')+Object.entries(rs.reduce((m,r)=>{const key=k==='month'?localDay(r.stamp).slice(0,7):r[k];(m[key]??=[]).push(r);return m},Object.create(null))).sort((a,b)=>k==='month'?a[0].localeCompare(b[0]):count(b[1])-count(a[1])).map(([s,g])=>'<details><summary>'+esc(s)+' · '+count(g)+' pedidos</summary>'+[...new Set(g.map(r=>ticket(r.o)))].join(' ')+'</details><div class="bar" style="width:'+count(g)*100/n+'%"></div>').join('')+'</div>').join('')
  compararJefes(data)
 }
 refresh()
@@ -1187,4 +1198,123 @@ async function descargarObra(pdf,button){
  }catch(e){toast('No se pudo descargar la obra. '+e.message)}
  finally{button.disabled=false}
 }
+
+
+
+// Importación de pedidos de obra. La revisión usa el catálogo de la sesión actual.
+const pedidoExcel=(()=>{
+ const heads=['Código','Material','Unidad','Cantidad','Fecha requerida','Observaciones']
+ const norm=x=>String(x??'').trim().replace(/\s+/g,' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+ let lote=null
+ const permiteAdjunto=typeof demoKey==='undefined'
+ function controles(){
+ return '<div class="pedidoX"><div class="row">'+btn('Adjuntar Excel (.xlsx)',"$('pedidoXFile').click()",'on','file-spreadsheet')+'<input type="file" accept=".xlsx" id="pedidoXFile" hidden onchange="pedidoExcel.leer(this)"></div><small>Solo datos ficticios. Hoja Pedido con las columnas Código, Material, Unidad, Cantidad, Fecha requerida y Observaciones. El archivo se lee en este dispositivo.</small><div id="pedidoXPrev" aria-live="polite"></div></div>'
+ }
+ async function plantilla(){
+ await lib('excel')
+ const w=new ExcelJS.Workbook()
+ function sheet(name,headers,widths){
+ const s=w.addWorksheet(name)
+ s.views=[{state:'frozen',ySplit:1,showGridLines:false}]
+ widths.forEach((v,i)=>s.getColumn(i+1).width=v)
+ const h=s.addRow(headers);h.height=27
+ h.eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF102B49'}};c.font={name:'Calibri',size:11,bold:true,color:{argb:'FFFFFFFF'}};c.alignment={vertical:'middle',indent:1}})
+ return s
+ }
+ const p=sheet('Pedido',heads,[20,46,16,16,23,48])
+ for(let i=2;i<=101;i++){
+ p.getRow(i).height=21
+ heads.forEach((_,j)=>{
+ const c=p.getCell(i,j+1)
+ c.fill={type:'pattern',pattern:'solid',fgColor:{argb:i%2?'FFF5F8FC':'FFEAF2FB'}}
+ c.font={name:'Calibri',size:11,color:{argb:'FF174D88'}}
+ c.numFmt=j===4?'dd/mm/yyyy':j===3?'General':'@'
+ })
+ p.getCell(i,4).dataValidation={type:'decimal',operator:'greaterThan',formulae:[0],allowBlank:true,showErrorMessage:true,error:'Ingresá una cantidad positiva.'}
+ }
+ const catalogo=sheet('Catálogo',['Código','Material','Unidad','Rubro','Especificación'],[20,52,16,28,50])
+ S.items.filter(m=>m.active).forEach(m=>catalogo.addRow([m.id,m.desc,m.unit,m.cat,m.attrs]))
+ catalogo.autoFilter='A1:E1'
+ const ayuda=sheet('Cómo completar',['Blue Steel','Solicitud de suministros'],[24,95])
+ ;[['1. Pedido','Completá la hoja Pedido desde la fila 2. Usá una fila por material y valores sin fórmulas.'],['2. Catálogo','Copiá el código de Catálogo y completá la cantidad. La app obtiene el material y la unidad.'],['3. Sin código','Escribí el nombre, la unidad y la cantidad. Incluí medidas y características en Observaciones.'],['4. Cantidad','Usá números positivos con hasta tres decimales. No incluyas la unidad en esta columna.'],['5. Fecha requerida','Usá día/mes/año solo si difiere de la fecha general del pedido.'],['6. Importación','Guardá como .xlsx. En Nuevo pedido, elegí obra, sector y fecha. En el segundo paso, importá el Excel.'],['7. Revisión','Corregí las filas con errores y revisá las aclaraciones antes de confirmar el envío.']].forEach(row=>{const r=ayuda.addRow(row);r.height=38;r.alignment={vertical:'middle',wrapText:true}})
+ download(new Blob([await w.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),'Blue-Steel-Pedido.xlsx')
+ }
+ function fecha(v){
+ if(v instanceof Date)return v.toISOString().slice(0,10)
+ const iso=String(v).trim().replace(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/,(_,d,m,y)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'))
+ return /^\d{4}-\d\d-\d\d$/.test(iso)&&Number.isFinite(Date.parse(iso))&&new Date(iso).toISOString().startsWith(iso)?iso:null
+ }
+ function procesar(s){
+ if(!s||heads.some((h,i)=>norm(s.getCell(1,i+1).text)!==norm(h)))throw Error('Usá la hoja Pedido con los encabezados de la plantilla de Blue Steel.')
+ const items=S.items.filter(m=>m.active),lines=[],preview=[],seen=new Set(draft.lines.map(l=>norm(l.id||l.desc)+'|'+(l.date||draft.date)))
+ let errores=0,avisos=0
+ s.eachRow((row,n)=>{
+ if(n===1)return
+ const err=[],warn=[]
+ const [id,desc,unit,cant,f,nota]=heads.map((h,i)=>{
+ const c=row.getCell(i+1)
+ if(c.value&&typeof c.value==='object'&&!(c.value instanceof Date)&&!c.value.richText)err.push(h+' debe ser un valor simple')
+ return c.text.trim()
+ })
+ if(![id,desc,unit,cant,f,nota].some(Boolean)&&!row.actualCellCount&&!err.length)return
+ row.eachCell((c,j)=>{if(j>6&&c.text.trim())err.push('Hay datos fuera de las seis columnas')})
+ if(![id,desc,unit,cant,f,nota].some(Boolean)&&!err.length)return
+ const date=f?fecha(row.getCell(5).value instanceof Date?row.getCell(5).value:f):''
+ if(date===null)err.push('Fecha inválida, usá dd/mm/aaaa')
+ const qty=Number(cant.replace(',','.'))
+ if(!/^\d+(?:[.,]\d+)?$/.test(cant)||!(qty>0&&qty<=1e9&&rnd(qty)===qty))err.push('Cantidad positiva con hasta 3 decimales')
+ const matches=items.filter(m=>id?norm(m.id)===norm(id):desc&&norm(m.desc)===norm(desc))
+ const m=matches.length===1?matches[0]:null
+ if(!m){
+ if(!desc||!unit)err.push('Falta material o unidad para identificar el suministro')
+ warn.push(matches.length?'Hay varias coincidencias, precisar la variante':id?'Código sin coincidencia ('+id+')':'Confirmar material fuera del catálogo')
+ }else{
+ if(desc&&norm(desc)!==norm(m.desc))err.push('El código corresponde a '+m.desc+'. Revisá la descripción')
+ if(unit&&norm(unit)!==norm(m.unit))err.push('La unidad del catálogo es '+m.unit)
+ }
+ const key=norm(m?.id||desc)+'|'+(date||draft.date)
+ if(seen.has(key))warn.push('Posible duplicado para la misma fecha')
+ seen.add(key)
+ if((date||draft.date)<S.today)warn.push('Fecha requerida anterior a hoy')
+ const note=[warn.length?'Aclarar · '+warn.join('. '):'',nota].filter(Boolean).join(' — ')
+ const line={...(m||{desc,unit}),qty,date,note}
+ lines.push(line)
+ if(err.length)errores++
+ else if(warn.length)avisos++
+ preview.push([n,esc(line.desc||id||'—'),esc(cant+' '+(line.unit||'')),esc(date===null?f:dt(date||draft.date)),'<span class="'+(err.length?'danger':warn.length?'infoOp':'')+'">'+esc(err.length?err.join('. '):warn.length?warn.join('. '):'Correcto')+'</span>'+ (nota?'<br>'+esc(nota):'')])
+ })
+ if(!preview.length)throw Error('No hay materiales en la hoja Pedido.')
+ return {lines,preview,errores,avisos}
+ }
+ async function leer(el){
+ const f=el.files[0],out=$('pedidoXPrev'),pedido=draft
+ if(!f)return
+ lote=null;out.textContent='Revisando planilla…'
+ try{
+ if(!/\.xlsx$/i.test(f.name)||f.size>6000000)throw Error('Elegí un archivo .xlsx de hasta 6 MB.')
+ await lib('excel')
+ const w=new ExcelJS.Workbook()
+ try{await w.xlsx.load(await f.arrayBuffer())}catch{throw Error('No se pudo leer el Excel. Revisá que sea .xlsx y no tenga contraseña.')}
+ if(!out.isConnected||el.files[0]!==f||pedido!==draft)return
+ const x=procesar(w.getWorksheet('Pedido'))
+ lote=x
+ out.innerHTML='<h3>'+esc(f.name)+'</h3><p>'+x.lines.length+' filas · '+x.errores+' con errores · '+x.avisos+' para aclarar</p>'+table(['Fila','Material','Cantidad','Fecha','Revisión'],x.preview)+(x.errores?'<p class="danger">Corregí las filas indicadas y volvé a importar el archivo. Todavía no se agregó ningún material.</p>':'<p>Las aclaraciones quedan en las observaciones de cada material. Se conservan los renglones ya cargados.</p>'+(permiteAdjunto&&!draft.file?'<label style="display:block;margin:10px 0"><input type="checkbox" id="guardarExcel"> Adjuntar también el Excel original al ticket. Revisá todas las hojas antes de compartirlo.</label>':'')+btn('Agregar al borrador','pedidoExcel.agregar(this)','primary'))+btn('Descartar Excel','pedidoExcel.descartar()','link')
+ }catch(e){out.textContent=e.message}
+ finally{if(el.files[0]===f&&!lote)el.value=''}
+ }
+ function descartar(){lote=null;$('pedidoXFile').value='';$('pedidoXPrev').innerHTML=''}
+ async function agregar(b){
+ if(!lote||lote.errores||b.disabled)return
+ const actual=lote,pedido=draft
+ b.disabled=true
+ try{
+ const adjunto=$('guardarExcel')?.checked?await upload('pedidoXFile'):null
+ if(actual!==lote||pedido!==draft||!b.isConnected)return
+ if(adjunto)draft.file=adjunto
+ draft.lines=draft.lines.concat(lote.lines)
+ lote=null;cart()
+ }finally{b.disabled=false}
+ }
+ return {controles,plantilla,leer,agregar,descartar}
+})()
 

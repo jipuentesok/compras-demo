@@ -114,6 +114,7 @@ const ops=(()=>{
  let t=esc(display(r,c)),tip=t
  if(c==='ticket')t=B(r.ticket,'detalle('+arg(r.key)+')','link')+(r.priority!=='Normal'?'<small class="prioridad">'+esc(r.priority)+'</small>':'')
  if(c==='desc'){tip=esc([r.desc,r.attrs].filter(Boolean).join(' · '));t=tip}
+ if(c==='desc'&&r.note?.startsWith('Aclarar ·'))t+='<small class="infoOp" title="'+esc(r.note)+'">Requiere aclaración</small>'
  if(c==='qty')t+=' '+esc(r.unit)
  if(c==='state')t=badge(r.state)
  if(editable(r,c)){
