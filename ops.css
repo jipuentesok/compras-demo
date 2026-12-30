@@ -1,0 +1,49 @@
+
+@media(min-width:1000px){body:has(.opMain) aside{width:176px;padding:16px 7px}body:has(.opMain) aside button{font-size:12px;padding:9px 5px;gap:7px}body:has(.opMain) .brand{font-size:14px;gap:4px}body:has(.opMain) .brand small{font-size:9px}.opMain{margin-left:176px}}
+.opMain .pad{padding:10px 14px;max-width:none}.opMain header{height:53px;padding:5px 15px}.opMain h1{font-size:21px;margin:0}.opMain h1+p{display:none}
+#mesa{font-size:13px;min-width:0;margin-top:8px}
+#mesa :is(button,input,select){font-size:12px;padding:7px 9px;gap:5px}
+#resumenOp{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
+#resumenOp button{color:var(--c);justify-content:space-between;white-space:normal;text-align:left;line-height:1.2}
+#resumenOp span{flex:1}#resumenOp strong{font-size:21px}#resumenOp .on{border-color:currentColor;background:#eef5ff}
+#opTabs,#opTools,#opBar,#opFoot,.oacciones{display:flex;align-items:center;gap:5px;overflow:auto;padding:7px 0}
+#opTabs{gap:0;position:relative}
+#opTabs button{background:none;border:none;border-radius:0;border-bottom:2px solid transparent;color:#526684;padding:10px 8px}
+#opTabs b{font-size:11px;background:#e2ebf7;border-radius:6px;padding:2px 4px}
+#opTabs .activo{border-color:#215dde;color:#1457d1}
+.obox{background:#fff;border:1px solid #dbe3ee;border-radius:10px;overflow:hidden}
+#opTools,#opFoot,#opBar{padding:7px 9px}#opTools select{flex:none;max-width:138px}#opQuery{flex:1;min-width:190px}#opBar{background:#edf5ff;white-space:nowrap}#opBar:empty{display:none}#opFoot{justify-content:space-between;color:#50678a;font-size:12px}
+#planilla{overflow:auto;height:max(320px,calc(100dvh - 320px));scroll-padding:44px 0 0 160px;border-block:1px solid #dce5ef}
+#opBar:not(:empty)+#planilla{height:max(290px,calc(100dvh - 367px))}
+#planilla table{table-layout:fixed;min-width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
+#planilla th,#planilla td{padding:4px 5px;overflow:hidden;text-overflow:ellipsis;resize:none;min-width:0;border-right:1px solid #edf1f7;height:43px;white-space:nowrap}
+#planilla th{background:#edf3fb;position:sticky;top:0;z-index:3;padding:0 4px}
+#planilla th button{border:0;background:none;border-radius:3px;padding:0 1px;color:#405572;vertical-align:middle;min-height:32px}
+#planilla th button:first-child{max-width:calc(100% - 25px);white-space:normal;line-height:1.1;overflow-wrap:anywhere;font-size:11px;text-align:left}
+#planilla th button:is(.active,:hover){background:#d2e2ff;color:#004bcc}
+#planilla th i{position:absolute;inset:7px 0 7px auto;width:5px;border-right:2px solid #cfdaea;cursor:col-resize}
+#planilla tr[data-key]{cursor:pointer;background:white}#planilla tr[data-key]:hover{background:#f3f8ff}#planilla tr.seleccion{background:#eaf2ff}
+#planilla tr[data-key] td{background:inherit}
+#planilla tr:not(.grupo)>:is(:first-child,:nth-child(2)){position:sticky;left:0;z-index:1}
+#planilla tr:not(.grupo)>:nth-child(2){left:33px;box-shadow:1px 0 #dbe4f2}
+#planilla thead tr th:nth-child(-n+2){z-index:4}
+#planilla td[data-c=desc],#planilla td[data-c=qty],#planilla td button{white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+#planilla td button{padding:0;font-size:11px;text-align:left}
+#planilla td input:not([type=checkbox]){width:100%;padding:5px 2px;border:1px solid #deebf8;border-radius:4px;background:#f8fbff;font-size:12px}
+#planilla input[type=date]::-webkit-calendar-picker-indicator{width:10px;margin:0;padding:0}
+#planilla :focus-visible{outline:2px solid #2767e0;outline-offset:-2px}
+#mesa small{display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis}
+.prioridad,.atraso,#opError{color:#be263f}.cerca{color:#b95300}.infoOp{color:#886100}.grupo{background:#e7effb;font-weight:600}
+.obadge{display:inline-block;padding:3px 6px;border-radius:6px;color:var(--c);background:color-mix(in srgb,var(--c) 9%,white);font-size:11px;font-weight:600}
+#opPanel{position:fixed;inset:0 0 0 auto;z-index:12;width:min(460px,100%);padding:18px;overflow:auto;background:white;box-shadow:-8px 0 30px #163a642b;overflow-wrap:anywhere}
+#opPanel label{display:block;margin:9px 0}#opPanel :is(input:not([type=checkbox]),select){width:100%;margin-top:4px}
+#opPanel article,#opPanel details{padding:12px 0;border-top:1px solid #dae5f1;line-height:1.55}
+#opPanel summary{cursor:pointer;color:#135ac8;font-weight:600}.oacciones{flex-wrap:wrap}
+.osaldos,.ocols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.osaldos div{background:#f1f6fd;padding:7px}.osaldos strong{display:block}#opPanel footer{position:sticky;bottom:0;background:white;padding:8px}
+@media(max-width:800px){#resumenOp{grid-template-columns:repeat(3,1fr)}#resumenOp button{padding:5px;font-size:11px}#resumenOp svg{display:none}.opMain .pad{padding:6px}#opStatus{display:none}.opMain h1{font-size:16px}#planilla{height:max(320px,calc(100dvh - 380px))}}
+
+
+@media(min-width:1000px){body:has(.opMain) #perfiles{margin-left:176px!important}body:has(#perfiles) #planilla{height:max(300px,calc(100dvh - 399px))}body:has(#perfiles) #opBar:not(:empty)+#planilla{height:max(260px,calc(100dvh - 446px))}}
+#planilla th button:first-child{overflow-wrap:normal;font-size:10.5px}
+#planilla td input[type=date]{font-size:11px}
+

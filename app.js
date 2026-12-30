@@ -142,8 +142,8 @@ function activarGit(){
  modal.close();barGit()
  if(githubActivo())leerGit()
 }
-const camposGit=['id','desc','unit','qty','date','sent','got','state','buyer','vendor','po','type','transport','promise','dispatch','slip','effective','comment','plannedQty','plannedSlip']
-const eventosGit=['action','actor','stamp','qty','rejected','date','slip','vendor','status','promise','when','condition','plannedSlip']
+const camposGit=['id','desc','unit','qty','date','sent','got','state','buyer','vendor','po','type','transport','promise','dispatch','slip','effective','comment','plannedQty','plannedSlip','bought','firstPromise']
+const eventosGit=['action','actor','stamp','qty','rejected','date','slip','vendor','status','promise','when','condition','plannedSlip','compra','prevista','comment']
 function camposPermitidos(o,campos){
  return Object.fromEntries(campos.filter(k=>typeof o[k]==='string'||typeof o[k]==='number').map(k=>[k,o[k]]))
 }
@@ -245,6 +245,7 @@ function anunciar(x,o,msg,destino){
  x.alertas[destino].unshift({ticket:o.ticket,msg:msg+' · '+o.site+' · '+o.priority,stamp:demoNow(),seen:false})
 }
 async function cambiar(p,n){
+ ops.leave()
  perfil=p;sessionStorage.setItem('demo-profile',p)
  page=0;filter=-1;query='';sortKey='';filters={};selected.clear()
  await refresh()
@@ -257,7 +258,7 @@ function barraDemo(){
  const transito=S.orders.filter(o=>o.lines.some(l=>l.sent>l.got))
  const opcion=(p,t,num)=>'<button aria-pressed="'+(perfil===p)+'" onclick="cambiar(&quot;'+p+'&quot;)">'+t+(num?' <b>'+num+'</b>':'')+'</button>'
  $('perfiles').innerHTML='<small>DEMO</small>'+opcion('obra','Obra',transito.length)+opcion('compras','Compras',nuevos.length)+'<button title="Reiniciar demo" aria-label="Reiniciar demo" onclick="resetDemo()">↻</button>'
- if(compra&&page===0){
+ if(compra&&page===0&&!$('mesa')){
  let o=nuevos[0]||S.orders[0]
  if(o)$('body').insertAdjacentHTML('afterbegin','<div class="box inner"><div class="between"><b>'+(nuevos.length?'Último pedido nuevo':'Último pedido')+'</b>'+ticket(o)+'</div><p>'+esc(o.site)+' · '+esc(o.name)+' · '+dt(o.stamp)+'</p><div class="between"><span>'+esc(o.lines[0].desc)+(o.lines.length>1?' y '+(o.lines.length-1)+' más':'')+'</span>'+btn('Abrir pedido','detail('+o.n+')','on','arrow-right')+'</div></div>')
  }
@@ -266,6 +267,10 @@ function salto(o){
  return (o.token?btn(o.publicado===o.v?'Publicado en GitHub':'Publicar en GitHub','publicarGit('+o.n+')','on','github'):'')+(perfil==='obra'&&o.token&&!o.closed&&o.lines.every(l=>!l.events.length)?btn('Compartir con otra PC','enlacePedido('+o.n+')','link','share-2'):'')+btn(perfil==='obra'?'Ver en Compras':'Ver en Obra','cambiar('+arg(perfil==='obra'?'compras':'obra')+','+o.n+')','primary','arrow-right')
 }
 async function api(a,b={}){
+ if(navigator.locks)return navigator.locks.request(demoKey,()=>apiLocal(a,b))
+ return apiLocal(a,b)
+}
+async function apiLocal(a,b={}){
  const x=perfilDemo(JSON.parse(localStorage.getItem(demoKey))||initial())
  const now=demoNow()
  if(a==='read'&&location.hash.startsWith('#pedido=')){
@@ -307,7 +312,7 @@ async function api(a,b={}){
  for(let row of b.rows){
  const o=x.orders.find(t=>t.n===row.n)
  movimientoDemo(o,{...b,...row},x.me,x.permissions)
- anunciar(x,o,b.action+(b.promise?' · '+dt(b.promise):'')+(o.closed?' · Cierre':''),perfil==='obra'?'compras':'obra')
+ anunciar(x,o,(b.action==='Planilla'?Object.values(row.cambios)[0].tipo||'Gestión':b.action)+(b.promise?' · '+dt(b.promise):'')+(o.closed?' · Cierre':''),perfil==='obra'?'compras':'obra')
  }
  }else if(a==='seen')x.notices.forEach(n=>n.seen=true)
  else if(a==='save'&&b.kind==='vendor'&&perfil==='compras'){
@@ -321,7 +326,7 @@ async function api(a,b={}){
  x.draft=x.drafts[perfil]
  localStorage.setItem(demoKey,JSON.stringify(x))
  }
- if(perfil==='obra')for(let o of x.orders)for(let l of o.lines){delete l.internal;for(let e of l.events)delete e.internal}
+ if(perfil==='obra')for(let o of x.orders)for(let l of o.lines){delete l.internal;for(let e of [...l.events,...l.issues.map(i=>i.solution).filter(Boolean)]){delete e.internal;delete e.before;delete e.after;delete e.price}delete l.price}
  delete x.alertas;delete x.drafts
  return result||x
 }
@@ -342,16 +347,93 @@ async function compartirDemo(){try{await navigator.share({title:'Pedido de prueb
 window.addEventListener('hashchange',()=>{if(location.hash.startsWith('#pedido='))location.reload()})
 
 
-function movimientoDemo(o,b,u,permissions){const can=(_,i)=>permissions.includes(i),now=demoNow,day=diaDemo;function check(ok,msg){if(!ok)throw Error(msg||"Revisá los datos, el motivo y los permisos del perfil")};check(o&&!o.closed);const a=b.action;const valid=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&new Date(d).toISOString().startsWith(d)
+function movimientoDemo(o,b,u,permissions){const can=(_,i)=>permissions.includes(i),now=demoNow,day=diaDemo;function check(ok,msg){if(!ok)throw Error(msg||"Revisá los datos, el motivo y los permisos del perfil")};check(o&&(!o.closed||b.action==="Planilla"&&b.indices.every(i=>b.cambios?.[i]?.tipo==="Reabrir")));const a=b.action;const valid=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&new Date(d).toISOString().startsWith(d)
 const round=n=>Math.round(n*1000)/1000
 function quantity(q){check(typeof q==='number'&&q>0&&q<=1e9&&round(q)===q,'Cantidad inválida (hasta tres decimales)');return q}
  check(o.v===b.v,'Otro usuario modificó el pedido. Volvé a abrirlo.')
  
  for(let i of new Set(b.indices)){
- let l=o.lines[i];check(l&&l.state!=='Cancelado')
+ let l=o.lines[i];check(l&&(l.state!=='Cancelado'||a==='Planilla'&&b.cambios?.[i]?.tipo==='Reabrir'))
+ l.bought=Math.max(l.bought||0,l.sent)
+ if(!l.firstPromise&&l.promise)l.firstPromise=l.events.find(t=>t.promise)?.promise||l.promise
+ const foto=()=>Object.fromEntries(['buyer','vendor','promise','internal','comment','po','transport','type','price','bought','sent','got','slip','dispatch','state','effective','plannedQty','plannedSlip'].map(k=>[k,l[k]??null]))
+ const antes=foto()
+
  let e={action:a,actor:u.id,stamp:now(),note:b.note||'',file:b.file,photo:b.photo}
  let q=b.qty
- if(a==='Gestión'){
+ if(a==='Planilla'){
+ const p=b.cambios?.[i]
+ check(p&&can(u,2),'Sin permiso de gestión.')
+ const tipo=p.tipo||'Editar'
+ const motivo=String(p.motivo||'').trim()
+ const fecha=p.fecha||day()
+ check(valid(fecha)&&fecha<=day(),'La fecha del movimiento debe ser hoy o anterior.')
+ check(!l.events.some(t=>b.op&&t.op===b.op),'Movimiento ya registrado.')
+ check(!o.closed&&l.state!=='Cancelado'&&l.got<l.qty||tipo==='Reabrir'||tipo==='Resolver'||tipo==='Observar'&&!o.closed,'El suministro está finalizado.')
+ Object.assign(e,{action:tipo,date:fecha,op:b.op,note:motivo,file:p.file})
+ const disponible=()=>round(Math.min(l.qty,l.bought)-l.sent)
+ const qnt=()=>quantity(p.qty)
+ if(tipo==='Reabrir'){
+ check(can(u,9)&&motivo&&(o.closed||l.state==='Cancelado'),'Se requiere autorización y motivo para reabrir.')
+ delete o.closed
+ l.state='En gestión'
+ if(l.got===l.qty)l.issues.push({note:motivo,stamp:e.stamp,actor:u.id,action:'Reapertura'})
+ }else if(tipo==='Deshacer'){
+ const last=l.events.at(-1)
+ check(last?.before&&last.actor===u.id&&['Editar','Comenzar gestión','Compra','Reprogramar'].includes(last.action),'Solo se puede deshacer el último cambio propio compatible.')
+ for(const k of Object.keys(last.before))if(k in antes){if(last.before[k]===null)delete l[k];else l[k]=last.before[k]}
+ check(l.bought>=l.sent)
+ e.note='Reversión de '+last.action+' del '+last.stamp
+ }else{
+ for(const k of ['vendor','buyer','promise','internal','comment','po','transport','type','price','slip'])if(Object.hasOwn(p,k)){
+ const v=p[k]
+ check(typeof v==='string'&&v.length<=3000)
+ if(k==='promise'){
+ check(can(u,3)&&valid(v),'Revisá la fecha prevista y los permisos.')
+ if(!l.firstPromise)l.firstPromise=l.promise||v
+ }
+ if(k==='price')check(v===''||Number.isFinite(Number(v))&&Number(v)>=0,'Precio inválido.')
+ if(k==='slip'&&!['Despacho','Entrega directa'].includes(tipo))continue
+ e[k]=l[k]=v.trim()
+ }
+ if(!l.buyer&&!Object.hasOwn(p,'buyer'))e.buyer=l.buyer=u.name||u.id
+ if(tipo==='Compra'||tipo==='Entrega directa'){
+ check(l.vendor,'Indicá el proveedor de la compra.')
+ let cantidad=tipo==='Entrega directa'?round(Math.max(0,l.sent+qnt()-l.bought)):qnt()
+ if(l.bought+cantidad>l.qty)check(can(u,9)&&motivo&&p.excepcion,'La sobrecompra requiere autorización y motivo por presentación comercial.')
+ l.bought=round(l.bought+cantidad)
+ e.compra=cantidad;e.qty=cantidad;e.vendor=l.vendor;e.prevista=l.promise||''
+ }
+ if(tipo==='Despacho'||tipo==='Entrega directa'){
+ check(can(u,4)&&l.vendor,'Se necesita proveedor y permiso de despacho.')
+ if(tipo==='Entrega directa')check(can(u,9)&&motivo,'La entrega directa requiere autorización y motivo.')
+ check(qnt()<=disponible(),'Cantidad superior al saldo comprado disponible para despachar.')
+ const remito=String(p.slip||'').trim()
+ check(!remito||!l.events.some(t=>['Despacho','Entrega directa'].includes(t.action)&&t.slip===remito&&t.vendor===l.vendor),'Ya se registró ese remito para este proveedor y renglón.')
+ Object.assign(l,{sent:round(l.sent+p.qty),dispatch:fecha,slip:remito})
+ Object.assign(e,{qty:p.qty,slip:remito,vendor:l.vendor,envio:true})
+ delete l.plannedQty;delete l.plannedSlip
+ }else if(tipo==='Recepción'){
+ check(can(u,5)&&qnt()<=round(l.sent-l.got),'Sin permiso o saldo en tránsito insuficiente.')
+ check(!l.dispatch||fecha>=l.dispatch,'La recepción no puede ser anterior al último despacho.')
+ l.got=round(l.got+p.qty)
+ l.effective=fecha+'T'+(fecha===day()?new Date(Date.now()-10800000).toISOString().slice(11,16):'12:00')
+ Object.assign(e,{qty:p.qty,receiver:u.name||u.id,when:l.effective,condition:'Recibido conforme'})
+ }else if(tipo==='Observar'){
+ check(motivo,'Indicá el motivo de la incidencia.')
+ l.issues.push({action:tipo,actor:u.id,stamp:e.stamp,note:motivo})
+ }else if(tipo==='Resolver'){
+ check(motivo&&l.issues.some(x=>!x.solution),'Indicá cómo se resolvió la incidencia.')
+ for(const x of l.issues)if(!x.solution)x.solution={actor:u.id,stamp:e.stamp,note:motivo}
+ }else if(tipo==='Cancelar'){
+ check(motivo&&!l.issues.some(x=>!x.solution),'Se requiere motivo y resolver las incidencias.')
+ check(l.sent===l.got&&(!l.sent||can(u,9)),'Queda material en tránsito o se requiere autorización excepcional.')
+ l.state='Cancelado'
+ }else check(['Editar','Comenzar gestión','Reprogramar','Compra'].includes(tipo),'Movimiento desconocido.')
+ if(!['Cancelar','Resolver'].includes(tipo)&&l.state!=='Cancelado')l.state='En gestión'
+ }
+ }else if(a==='Gestión'){
+
  check(can(u,2)||can(u,3))
  for(let key of ['buyer','vendor','po','transport','type','internal','comment','promise','state'])if(key in b){
  check(can(u,key==='promise'?3:2)&&typeof b[key]==='string')
@@ -371,6 +453,7 @@ function quantity(q){check(typeof q==='number'&&q>0&&q<=1e9&&round(q)===q,'Canti
  Object.assign(l,{plannedQty:q,plannedSlip:b.slip||'',vendor:b.vendor,promise:b.promise,state:'Entrega programada'})
  Object.assign(e,{qty:q,vendor:b.vendor,plannedSlip:b.slip||'',promise:b.promise})
  }else{
+ check(!l.events.some(t=>(t.action==='Despacho'||t.envio)&&t.vendor===b.vendor&&t.slip===b.slip),'Ese remito ya fue registrado.')
  check(b.slip?.trim(),'Ingresá el número de remito de la salida.')
  check(valid(b.date),'Completá la fecha real de salida.')
  check(b.date<=day(),'La salida no puede ser futura. Indicá la fecha prevista en Entrega a obra.')
@@ -391,7 +474,7 @@ function quantity(q){check(typeof q==='number'&&q>0&&q<=1e9&&round(q)===q,'Canti
  Object.assign(e,{qty:q,rejected,receiver:b.receiver,condition:b.condition,when:b.when})
  l.got=round(l.got+q);l.sent=round(l.sent-rejected)
  if(q)l.effective=b.when
- if(rejected||b.condition!=='Recibido conforme'||l.got<l.sent)l.issues.push({...e})
+ if(rejected||!['Recibido conforme','Recibido parcialmente'].includes(b.condition))l.issues.push({...e})
  }else if(a==='Devolución'){
  check(can(u,5)&&quantity(q)<=l.got&&b.note);l.got=round(l.got-q);l.sent=round(l.sent-q);e.qty=q;l.issues.push({...e})
  }else if(a==='Resolver'){
@@ -401,10 +484,13 @@ function quantity(q){check(typeof q==='number'&&q>0&&q<=1e9&&round(q)===q,'Canti
  l.state='Cancelado'
  }else check(a==='Comentario'&&b.note)
  if(l.state!=='Cancelado')l.state=l.issues.some(x=>!x.solution)?'Con incidencia':l.got===l.qty?'Recibido conforme':l.got?'Entrega parcial':l.sent?'Despachado':a==='Resolver'?'En gestión':l.state
- e.status=l.state;l.events.push(e)
+ l.bought=Math.max(l.bought||0,l.sent)
+ if(!l.firstPromise&&l.promise)l.firstPromise=l.promise
+ if(l.state==='Despachado'&&!l.sent)l.state='En gestión'
+ e.status=l.state;e.before=antes;e.after=foto();l.events.push(e)
  }
  o.v++
- if(o.lines.every(l=>['Cancelado','Recibido conforme'].includes(l.state)))o.closed=now()
+ if(o.lines.every(l=>['Cancelado','Recibido conforme'].includes(l.state)&&!l.issues.some(i=>!i.solution)))o.closed=now()
 }
 const $=id=>document.getElementById(id),esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;').replaceAll("'",'&#39;'),ic=x=>'<i data-lucide="'+x+'"></i>',icons=()=>lucide.createIcons()
 const btn=(t,f,c='',i='')=>'<button type="button" class="'+c+'" onclick="'+esc(f)+'">'+(i?ic(i):'')+esc(t)+'</button>',arg=JSON.stringify
@@ -428,7 +514,7 @@ async function refresh(a='read',data={}){
 }
 const menus=['Inicio','Pedidos','Gestión de suministros','Compras consolidadas','Entregas','Incidencias','Biblioteca de suministros','Obras','Proveedores','Indicadores','Configuración','Historial de pedidos','Notificaciones','Confirmar recepción']
 const glyphs=['layout-dashboard','clipboard-list','package','layers','truck','triangle-alert','book-open','building-2','contact','chart-column','settings','history','bell','package-check']
-function go(p){page=p;query='';filters={};filter=-1;selected.clear();sortKey='';render()}
+function go(p){ops.leave();page=p;query='';filters={};filter=-1;selected.clear();sortKey='';render()}
 const localDay=t=>new Date(Date.parse(t)-10800000).toISOString().slice(0,10)
 const diff=(a,b)=>Math.round((Date.parse(a)-Date.parse(b))/86400000),rnd=n=>Math.round(n*1000)/1000
 const state=o=>o.closed?o.lines.every(l=>l.state==='Cancelado')?'Cancelado':'Cerrado':['Con incidencia','Pendiente de aclaración','Entrega parcial','Despachado','Entrega programada','En gestión','En revisión','Reserva','Recibido'].find(s=>o.lines.some(l=>l.state===s))||'Entrega parcial'
@@ -442,11 +528,12 @@ function render(){
  return {...l,...ultimoRemito(l),o,i,key:o.n+'-'+i,ticket:o.ticket,site:o.site,name:o.name,stamp:o.stamp,priority:o.priority,date:l.date||o.date,due,open,late:open?Math.max(0,diff(S.today,due)):0,days:diff(o.closed?localDay(o.closed):S.today,localDay(o.stamp)),pending:open?rnd(l.qty-l.sent):0,transit:rnd(l.sent-l.got),left:open?rnd(l.qty-l.got):0,issue:l.issues.filter(x=>!x.solution).length}
  }))
  let nav=all?[0,1,2,3,4,5,6,7,8,...can(7)?[9]:[],10]:[0,1,4,13,11,6,10]
- let title=page===0?'Panel de control':!all&&page===1?'Mis pedidos':menus[page]
+ let title=page===0&&can(2)?'Gestión de suministros':page===0?'Panel de control':!all&&page===1?'Mis pedidos':menus[page]
  let alerts=rows.filter(r=>r.open&&diff(r.due,S.today)<=S.config.days)
  let unread=S.notices.filter(n=>!n.seen).length
  root.innerHTML='<aside>'+brand+btn('Cerrar menú',"document.querySelector('aside').classList.remove('open')",'mobile','x')+nav.map(p=>(p===0?'<label>OPERACIÓN</label>':p===6?'<label>CATÁLOGOS</label>':p===9?'<label>ANÁLISIS Y SISTEMA</label>':'')+btn(!all&&p===1?'Mis pedidos':menus[p],'go('+p+')',p===page?'on':'',glyphs[p])).join('')+'<div style="flex:1"></div>'+btn('Reiniciar demo',"resetDemo()",'','log-out')+'</aside><main><header><div class="row">'+btn('',"document.querySelector('aside').classList.add('open')",'mobile','menu')+'<img src="./blue-steel.png" alt="" width="32" height="32"><b>Blue Steel S.A.</b><span class="muted desktop"> / &nbsp; '+menus[page]+'</span></div><div class="row"><span class="desktop muted">'+(S.demo?'Demostración &nbsp; · &nbsp; ':'')+dt(S.today)+'</span>'+btn(unread||'','go(12)','link','bell')+'<span class="avatar">'+esc(u.name.split(' ').map(s=>s[0]).join('').slice(0,2))+'</span><div class="desktop"><b>'+esc(u.name)+'</b><br><small>'+esc(u.role)+'</small></div></div></header><div class="pad"><div class="between"><div><h1>'+title+'</h1><p>'+(page===0?'Seguimiento de pedidos y entregas por obra':esc(u.role))+'</p></div><div class="row">'+(S.draft?btn('Borrador','start(S.draft)'):'')+(can(0)?btn('Nuevo pedido','start()','primary','plus'):'')+'</div></div><div id="body"></div></div></main>'
- if(page===0&&!all)obraHome()
+ if(can(2)&&[0,2].includes(page))ops.render()
+ else if(page===0&&!all)obraHome()
  else if(!all&&[1,4,11,13].includes(page))$('body').innerHTML=obraCards(rows.filter(r=>page===1?r.o.by===u.id:page===4?r.open:page===13?r.transit:r.o.closed))
  else if([0,1,2,4,5,11,13].includes(page))grid()
  else if(page===3)consolidate()
@@ -460,7 +547,7 @@ const columns={ticket:'Ticket',site:'Obra',desc:'Suministro',qty:'Solicitado',se
 const statuses=['Recibido','En revisión','Pendiente de aclaración','En gestión','Reserva']
 const count=rs=>new Set(rs.map(r=>r.ticket)).size
 function ultimoRemito(r){
- const ev=r.events.filter(e=>e.action==='Despacho'&&e.date).sort((a,b)=>b.date.localeCompare(a.date)||b.stamp.localeCompare(a.stamp))[0]
+ const ev=r.events.filter(e=>(e.action==='Despacho'||e.envio)&&e.date).sort((a,b)=>b.date.localeCompare(a.date)||b.stamp.localeCompare(a.stamp))[0]
  return {dispatch:ev?.date||r.dispatch||'',slip:ev?.slip||r.slip||'',horaRemito:ev?.stamp||''}
 }
 function comparar(a,b){
@@ -595,12 +682,12 @@ async function sendOrder(el){el.disabled=true;try{let x=await api('submit',{orde
 function repeat(n){let o=S.orders.find(o=>o.n===n);start({token:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join(''),site:o.site,sector:o.sector,lines:o.lines.map(l=>({id:l.id,qty:l.qty,desc:l.desc,unit:l.unit,...S.items.find(m=>m.id===l.id)}))})}
 function detail(n){
  let o=S.orders.find(o=>o.n===n)
- pop(o.ticket,'<p>BLUE STEEL S.A. · SOLICITUD DE SUMINISTROS</p><div class="between">'+pill(state(o))+salto(o)+btn('PDF','print()','','printer')+btn('Repetir pedido','repeat('+n+')','','copy')+'</div><h3>Solicitud · '+dt(o.stamp)+'</h3>'+summary(o)+rows.filter(r=>r.o===o).map(r=>{
+ pop(o.ticket,'<p>BLUE STEEL S.A. · SOLICITUD DE SUMINISTROS</p><div class="between">'+pill(state(o))+salto(o)+btn('PDF','print()','','printer')+btn('Repetir pedido','repeat('+n+')','','copy')+'</div><h3>Solicitud · '+dt(o.stamp)+'</h3>'+summary(o)+'<p>Estado general · '+esc(ops.general(o))+'</p>'+rows.filter(r=>r.o===o).map(r=>{
  const action=t=>btn(t,'movement('+arg(r.key)+','+arg(t)+')',t==='Recepción'?'primary':'')
- return '<hr><h3>'+esc(r.id||'Sin código')+' · '+esc(r.desc)+'</h3>'+pill(r.state)+' '+esc(r.note)+file(r.file)+'<p>Requerida '+dt(r.date)+' · Comprometida '+dt(r.promise)+' · Recibida '+dt(r.effective)+'</p>'+table(['Unidad','Pedido','Enviado','Recibido','Por enviar','En tránsito','Pendiente'],[[esc(r.unit),r.qty,r.sent,r.got,r.pending,r.transit,r.left]])+'<p>'+esc([r.buyer,r.vendor,r.po,r.comment].filter(Boolean).join(' · '))+'</p><div class="row">'+(!o.closed&&r.state!=='Cancelado'?((can(2)||can(3)?action('Gestión'):'')+(can(4)&&r.pending?action('Despacho'):'')+(can(5)&&r.transit?action('Recepción'):'')+(can(5)&&r.got?action('Devolución'):'')+(can(2)&&r.issue?action('Resolver'):'')+action('Comentario')+(can(2)&&!r.sent&&!r.issue?action('Cancelar'):'')+(can(9)&&r.left&&!r.transit&&!r.issue?action('Cierre excepcional'):'')):'')+'</div>'+r.events.map(e=>'<p>'+dt(e.stamp)+' · '+esc(e.actor)+' · <b>'+esc(e.action)+'</b> '+esc(Object.entries(e).filter(([k,v])=>!['action','stamp','actor','file','photo'].includes(k)&&v!=='').map(([k,v])=>(labels[k]||k)+' '+(['promise','date','when'].includes(k)?dt(v):v)).join(' · '))+file(e.file)+file(e.photo)+'</p>').join('')
+ return '<hr><h3>'+esc(r.id||'Sin código')+' · '+esc(r.desc)+'</h3>'+ops.badge(ops.estado(r))+' '+esc(r.note)+file(r.file)+'<p>Requerida '+dt(r.date)+' · Comprometida '+dt(r.promise)+' · Recibida '+dt(r.effective)+'</p>'+table(['Unidad','Pedido','Enviado','Recibido','Por enviar','En tránsito','Pendiente'],[[esc(r.unit),r.qty,r.sent,r.got,r.pending,r.transit,r.left]])+'<p>'+esc([r.buyer,r.vendor,r.po,r.comment].filter(Boolean).join(' · '))+'</p><div class="row">'+(!o.closed&&r.state!=='Cancelado'?((can(2)||can(3)?action('Gestión'):'')+(can(4)&&r.pending?action('Despacho'):'')+(can(5)&&r.transit?action('Recepción'):'')+(can(5)&&r.got?action('Devolución'):'')+(can(2)&&r.issue?action('Resolver'):'')+action('Comentario')+(can(2)&&!r.sent&&!r.issue?action('Cancelar'):'')+(can(9)&&r.left&&!r.transit&&!r.issue?action('Cierre excepcional'):'')):'')+'</div>'+r.events.map(e=>'<p>'+dt(e.stamp)+' · '+esc(e.actor)+' · <b>'+esc(e.action)+'</b> '+esc(Object.entries(e).filter(([k,v])=>!['action','stamp','actor','file','photo','before','after','op'].includes(k)&&v!=='').map(([k,v])=>(labels[k]||k)+' '+(['promise','date','when'].includes(k)?dt(v):v)).join(' · '))+file(e.file)+file(e.photo)+'</p>').join('')
  }).join(''))
 }
-const labels={...columns,plannedSlip:"Remito previsto",qty:'Cantidad',date:'Fecha',when:'Fecha',rejected:'Rechazado',condition:'Resultado',receiver:'Recibe',status:'Estado'}
+const labels={...columns,compra:'Compra',prevista:'Prevista',envio:'Envío',plannedSlip:"Remito previsto",qty:'Cantidad',date:'Fecha',when:'Fecha',rejected:'Rechazado',condition:'Resultado',receiver:'Recibe',status:'Estado'}
 function modoDespacho(){
  const plan=val('modo')==='Programar entrega'
  const salida=$('date')
@@ -800,15 +887,15 @@ function stats(){
  let orders=[...new Set(data.map(r=>r.o))],n=orders.length,urgent=count(data.filter(r=>r.priority!=='Normal')),received=data.filter(r=>r.effective),complete=received.filter(r=>r.qty===r.got),events=data.flatMap(r=>r.events),deliveries=events.filter(e=>e.action==='Recepción'),issues=data.flatMap(r=>r.issues)
  let pct=(a,b)=>b?(a*100/b).toFixed(1)+' %':'—',avg=xs=>xs.length?(xs.reduce((a,b)=>a+b,0)/xs.length).toFixed(1):'—'
  let hours=(a,b)=>(Date.parse(a)-Date.parse(b))/36e5
- let measures=[['Pedidos generados',n],['Abiertos',orders.filter(o=>!o.closed).length],['Cerrados',orders.filter(o=>state(o)==='Cerrado').length],['Pendientes',count(data.filter(r=>r.left))],['Vencidos',count(data.filter(r=>r.late))],['Urgentes y críticos',urgent],['Urgencias / pedidos',pct(urgent,n)],['Renglones pendientes',data.filter(r=>r.left).length],['Renglones parciales',data.filter(r=>r.got&&r.left).length],['Incidencias',issues.length],['Horas hasta primera gestión',avg(orders.map(o=>hours(o.lines.flatMap(l=>l.events).filter(e=>['Gestión','Despacho'].includes(e.action)).map(e=>e.stamp).sort()[0],o.stamp)).filter(Number.isFinite))],['Horas hasta entrega completa',avg(complete.map(r=>hours(r.effective+'-03:00',r.stamp)))],['Horas hasta cierre',avg(orders.filter(o=>o.closed).map(o=>hours(o.closed,o.stamp)))],['A tiempo / comprometidas completas',pct(complete.filter(r=>r.promise&&r.effective.slice(0,10)<=r.promise).length,complete.filter(r=>r.promise).length)],['A tiempo / requeridas completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.date).length,complete.length)],['Completas a tiempo / vencidas o completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.due).length,data.filter(r=>r.late||r.got===r.qty).length)],['Recepciones por pedido',n?(deliveries.length/n).toFixed(2):'—'],['Reprogramaciones',data.reduce((n,r)=>n+Math.max(0,r.events.filter(e=>e.promise).length-1),0)],['Recepciones con incidencia',pct(issues.filter(x=>x.action==='Recepción').length,deliveries.length)]]
+ let measures=[['Pedidos generados',n],['Abiertos',orders.filter(o=>!o.closed).length],['Cerrados',orders.filter(o=>state(o)==='Cerrado').length],['Pendientes',count(data.filter(r=>r.left))],['Vencidos',count(data.filter(r=>r.late))],['Urgentes y críticos',urgent],['Urgencias / pedidos',pct(urgent,n)],['Renglones pendientes',data.filter(r=>r.left).length],['Renglones parciales',data.filter(r=>r.got&&r.left).length],['Incidencias',issues.length],['Horas hasta primera gestión',avg(orders.map(o=>hours(o.lines.flatMap(l=>l.events).filter(e=>['Editar','Comenzar gestión','Compra','Gestión','Despacho','Entrega directa'].includes(e.action)).map(e=>e.stamp).sort()[0],o.stamp)).filter(Number.isFinite))],['Horas hasta entrega completa',avg(complete.map(r=>hours(r.effective+'-03:00',r.stamp)))],['Horas hasta cierre',avg(orders.filter(o=>o.closed).map(o=>hours(o.closed,o.stamp)))],['A tiempo / comprometidas completas',pct(complete.filter(r=>r.promise&&r.effective.slice(0,10)<=r.promise).length,complete.filter(r=>r.promise).length)],['A tiempo / requeridas completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.date).length,complete.length)],['Completas a tiempo / vencidas o completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.due).length,data.filter(r=>r.late||r.got===r.qty).length)],['Recepciones por pedido',n?(deliveries.length/n).toFixed(2):'—'],['Reprogramaciones',data.reduce((n,r)=>n+Math.max(0,r.events.filter(e=>e.promise).length-1),0)],['Recepciones con incidencia',pct(issues.filter(x=>x.action==='Recepción').length,deliveries.length)]]
  $('stats').innerHTML=resumenObras(data,orders)+'<div class="cards">'+measures.map(([t,v])=>'<div class="card">'+t+'<strong style="color:'+(!String(v).includes('%')?'':parseFloat(v)>=90?'#078664':'#bb6116')+'">'+v+'</strong></div>').join('')+'</div>'+[['Pedidos por obra','site',data],['Pedidos por solicitante','name',data],['Urgencias por obra','site',data.filter(r=>r.priority!=='Normal')],['Materiales más solicitados','desc',data],['Evolución mensual','month',data]].map(([t,k,rs])=>'<div class="box inner"><h2>'+t+'</h2>'+Object.entries(rs.reduce((m,r)=>{const key=k==='month'?localDay(r.stamp).slice(0,7):r[k];(m[key]??=[]).push(r);return m},Object.create(null))).sort((a,b)=>k==='month'?a[0].localeCompare(b[0]):count(b[1])-count(a[1])).map(([s,g])=>'<details><summary>'+esc(s)+' · '+count(g)+' pedidos</summary>'+[...new Set(g.map(r=>ticket(r.o)))].join(' ')+'</details><div class="bar" style="width:'+count(g)*100/n+'%"></div>').join('')+'</div>').join('')
  compararJefes(data)
 }
 refresh()
 setInterval(async()=>{
- if(!S?.me||modal.open||document.hidden||document.activeElement.matches('input,select')||selected.size)return
+ if(!S?.me||ops.busy()||modal.open||document.hidden||document.activeElement.matches('input,select')||selected.size)return
  let n=revision,x=await api('read')
- if(n===revision&&!modal.open&&!selected.size&&!document.activeElement.matches('input,select')&&arg(x)!==arg(S)){if(!x.me)return refresh();S=x;render()}
+ if(n===revision&&!ops.busy()&&!modal.open&&!selected.size&&!document.activeElement.matches('input,select')&&arg(x)!==arg(S)){if(!x.me)return refresh();S=x;render()}
 },3500)
 
 
@@ -822,7 +909,7 @@ function obraHome(){
  $('body').innerHTML='<div class="cards shortcuts">'+[1,4,13,11].map((p,i)=>'<button class="card" onclick="go('+p+')"><span class="icon" style="--c:'+['#2362dd','#be6409','#03866b','#7050cf'][i]+'">'+ic(glyphs[p])+'</span>'+['Mis pedidos','Entregas pendientes','Confirmar recepción','Historial de pedidos'][i]+'</button>').join('')+'</div><div class="between"><h2>Próximas entregas</h2>'+btn('Ver todas','go(4)','link')+'</div>'+obraCards(rows.filter(r=>r.open).sort((a,b)=>Number(!!b.transit)-Number(!!a.transit)||a.due.localeCompare(b.due)).slice(0,3))
 }
 function obraCards(rs){
- return rs.map(r=>'<section class="box inner obraCard"><div class="between">'+ticket(r.o)+pill(r.state)+'</div><h3>'+esc(r.desc)+'</h3><p>'+esc(r.site)+' · '+(r.promise?'Comprometida':'Requerida')+' '+dt(r.due)+'</p><div class="between"><b>'+esc(r.transit||r.left)+' '+esc(r.unit)+' '+(r.transit?'en tránsito':'pendientes')+'</b>'+(r.transit&&can(5)?btn('Recibir','movement('+arg(r.key)+',"Recepción")','on','package-check'):btn('Ver detalle','detail('+r.o.n+')','link','chevron-right'))+'</div></section>').join('')||'<p class="inner">Sin registros para mostrar.</p>'
+ return rs.map(r=>'<section class="box inner obraCard"><div class="between">'+ticket(r.o)+ops.badge(ops.estado(r))+'</div><h3>'+esc(r.desc)+'</h3><p>'+esc(r.site)+' · '+(r.promise?'Comprometida':'Requerida')+' '+dt(r.due)+'</p><div class="between"><b>'+esc(r.transit||r.left)+' '+esc(r.unit)+' '+(r.transit?'en tránsito':'pendientes')+'</b>'+(r.transit&&can(5)?btn('Recibir','movement('+arg(r.key)+',"Recepción")','on','package-check'):btn('Ver detalle','detail('+r.o.n+')','link','chevron-right'))+'</div></section>').join('')||'<p class="inner">Sin registros para mostrar.</p>'
 }
 
 
