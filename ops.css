@@ -53,3 +53,47 @@
 #planilla .opFecha input[type=date]{position:absolute;right:1px;top:1px;width:21px;height:calc(100% - 2px);padding:0;border:0;cursor:pointer;color:transparent;background:transparent}
 #planilla .opFecha input[type=date]::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer;background-size:15px;background-position:center;opacity:.72}
 
+
+#ticketA4{display:none}
+@media print{
+ @page{size:A4 portrait;margin:13mm 13mm 16mm;@bottom-right{content:"Página " counter(page) " de " counter(pages);font:8pt Arial;color:#526883}}
+ body:has(#modal[open])> :not(#ticketA4):is(#perfiles,#githubDemo){display:none!important}
+ body:has(#modal[open]) #ticketA4{display:block}
+ body:has(#ticketA4):has(#modal[open])>*:not(#ticketA4),body:has(#ticketA4) dialog::backdrop{display:none!important}
+ body:has(#ticketA4){background:white;margin:0;padding:0}
+ #ticketA4,#ticketA4 *{visibility:visible;print-color-adjust:exact;-webkit-print-color-adjust:exact;overflow-wrap:anywhere}
+ #ticketA4{color:#122e51;font:10pt/1.38 'Segoe UI',Arial,sans-serif}
+ #ticketA4 small{display:block;font-size:8pt;color:#516983;letter-spacing:.3pt;font-weight:500}
+ .pdfTop,.pdfTitle{display:flex;align-items:center;gap:10px;font-weight:700}
+ .pdfTop{border-bottom:2pt solid #145cc0;padding-bottom:10px;font-size:13pt;letter-spacing:.5pt}
+ .pdfTop img{width:36px;height:36px;object-fit:contain}
+ .pdfTop div:last-child{margin-left:auto;text-align:right;letter-spacing:0}
+ .pdfTitle{font-size:19pt;margin:16px 0 12px;justify-content:space-between}
+ .pdfTitle span{font-size:10pt;background:#e6f1ff;color:#164c98;padding:5px 10px;border-radius:5px}
+ .pdfInfo,.pdfKpi{display:grid;grid-template-columns:40% 30% 30%;gap:12px 0;margin-bottom:12px}
+ .pdfInfo div{padding-right:12px}
+ .pdfNota{white-space:pre-line;color:#405774;margin:3px 0}
+ .pdfKpi{grid-template-columns:repeat(4,1fr);background:#eff5fc;padding:10px 0;margin:16px 0}
+ .pdfKpi div{padding-left:16px;border-left:2px solid #bfd4ed}
+ .pdfKpi strong{font-size:16pt;color:#1156ac}
+ #ticketA4 h2{font-size:12pt;margin:17px 0 7px;break-after:avoid}
+ #ticketA4 table{table-layout:fixed;border-collapse:collapse;width:100%;min-width:0;font-variant-numeric:tabular-nums}
+ #ticketA4 :is(td,th){white-space:normal;position:static;resize:none;min-width:0;max-width:none;text-align:center;font-size:8.4pt;padding:8px 3px;border-bottom:1px solid #d2dfeb;vertical-align:top;overflow:visible}
+ #ticketA4 th{color:white;background:#153963;font-size:8pt;vertical-align:middle;font-weight:600}
+ #ticketA4 :is(td,th):first-child{text-align:left;padding-left:7px}
+ #ticketA4 .saldo{background:#eff5fc;color:#135bb5;font-weight:700}
+ #ticketA4 .rojo{color:#a6301c}#ticketA4 .verde{color:#006847}
+ #ticketA4 tr,#ticketA4 section,.pdfInfo,.pdfKpi{break-inside:avoid}
+ #ticketA4 section{padding:8px 10px;margin:5px 0;border-left:3px solid #629cdd;background:#f6f9fc;font-size:9pt;line-height:1.55}
+ #ticketA4 p,.pdfFin{font-size:8pt;color:#506783;margin:7px 0}
+ .pdfFin{border-top:1px solid #97afca;margin-top:18px;padding-top:7px}
+}
+
+
+@media print{
+ #ticketA4 .pdfFin{display:none}
+ #ticketA4 section{padding:6px 10px;line-height:1.45}
+ #ticketA4 thead{display:table-header-group}
+ #ticketA4 .pdfTop img{border-radius:6px}
+}
+

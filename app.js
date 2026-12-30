@@ -502,7 +502,7 @@ const table=(heads,rows)=>'<div class="scroll"><table><thead><tr>'+heads.map(x=>
 let S,page=0,filter=-1,rows=[],query='',sortKey='',dir=1,selected=new Set(),filters={},draft,editing,active,view={},shown=[],exportData,revision=0
 const can=i=>S.permissions.includes(i),brand='<div class="brand"><img src="./blue-steel.png" alt=""><div>BLUE STEEL<small>Gestión de Suministros</small></div></div>'
 function toast(t){$('toast').innerText=t;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3500)}
-function pop(t,h){modal.innerHTML='<div class="between"><h2>'+esc(t)+'</h2>'+btn('','modal.close()','','x')+'</div><div id="error" class="danger"></div>'+h;modal.showModal();modal.scrollTop=0;icons()}
+function pop(t,h){$('ticketA4')?.remove();modal.innerHTML='<div class="between"><h2>'+esc(t)+'</h2>'+btn('','modal.close()','','x')+'</div><div id="error" class="danger"></div>'+h;modal.showModal();modal.scrollTop=0;icons()}
 window.onunhandledrejection=e=>{let m=e.reason.message;if(modal.open){$('error').innerText=m;modal.scrollTop=0}else toast(m)}
 async function refresh(a='read',data={}){
  let n=++revision,x=await api(a,data)
@@ -686,6 +686,7 @@ function detail(n){
  const action=t=>btn(t,'movement('+arg(r.key)+','+arg(t)+')',t==='Recepción'?'primary':'')
  return '<hr><h3>'+esc(r.id||'Sin código')+' · '+esc(r.desc)+'</h3>'+ops.badge(ops.estado(r))+' '+esc(r.note)+file(r.file)+'<p>Requerida '+dt(r.date)+' · Comprometida '+dt(r.promise)+' · Recibida '+dt(r.effective)+'</p>'+table(['Unidad','Pedido','Enviado','Recibido','Por enviar','En tránsito','Pendiente'],[[esc(r.unit),r.qty,r.sent,r.got,r.pending,r.transit,r.left]])+'<p>'+esc([r.buyer,r.vendor,r.po,r.comment].filter(Boolean).join(' · '))+'</p><div class="row">'+(!o.closed&&r.state!=='Cancelado'?((can(2)||can(3)?action('Gestión'):'')+(can(4)&&r.pending?action('Despacho'):'')+(can(5)&&r.transit?action('Recepción'):'')+(can(5)&&r.got?action('Devolución'):'')+(can(2)&&r.issue?action('Resolver'):'')+action('Comentario')+(can(2)&&!r.sent&&!r.issue?action('Cancelar'):'')+(can(9)&&r.left&&!r.transit&&!r.issue?action('Cierre excepcional'):'')):'')+'</div>'+r.events.map(e=>'<p>'+dt(e.stamp)+' · '+esc(e.actor)+' · <b>'+esc(e.action)+'</b> '+esc(Object.entries(e).filter(([k,v])=>!['action','stamp','actor','file','photo','before','after','op'].includes(k)&&v!=='').map(([k,v])=>(labels[k]||k)+' '+(['promise','date','when'].includes(k)?dt(v):v)).join(' · '))+file(e.file)+file(e.photo)+'</p>').join('')
  }).join(''))
+ imprimirTicket(o)
 }
 const labels={...columns,compra:'Compra',prevista:'Prevista',envio:'Envío',plannedSlip:"Remito previsto",qty:'Cantidad',date:'Fecha',when:'Fecha',rejected:'Rechazado',condition:'Resultado',receiver:'Recibe',status:'Estado'}
 function modoDespacho(){
@@ -917,4 +918,47 @@ function obraCards(rs){
 
 
 
+
+
+function imprimirTicket(o){
+ const rs=rows.filter(r=>r.o===o)
+ const n=f=>rs.filter(f).length
+ const completos=n(r=>ops.estado(r)==='Recibido')
+ const cancelados=n(r=>ops.estado(r)==='Cancelado')
+ const meta=(k,v)=>'<div><small>'+k+'</small><strong>'+esc(v||'—')+'</strong></div>'
+ const texto=(k,v)=>v?'<div class="pdfNota"><b>'+k+'</b> '+esc(v)+'</div>':''
+ const num=v=>Number(v||0).toLocaleString('es-AR',{maximumFractionDigits:3})
+ const serie=i=>String(i+1).padStart(2,'0')
+ const titulo=t=>'<h2>'+t+'</h2>'
+ const tabla=(heads,widths,h)=>'<table><colgroup>'+widths.map(w=>'<col style="width:'+w+'%">').join('')+'</colgroup><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+h+'</tbody></table>'
+ const materiales=rs.map((r,i)=>{
+ const estado=ops.estado(r),fin=['Cancelado','Recibido'].includes(estado)
+ const vencido=!fin&&r.due<S.today
+ const datos=[r.id,r.attrs].filter(Boolean).join(' · ')
+ return '<tr><td><b>'+serie(i)+' &nbsp;'+esc(r.desc)+'</b>'+texto('',datos)+texto('Obra ·',r.note)+texto('Adjunto ·',r.file?.name)+'</td><td>'+esc(r.unit)+'</td><td>'+num(r.qty)+'</td><td>'+num(r.sent)+'</td><td>'+num(r.got)+'</td><td class="saldo">'+(estado==='Cancelado'?'—':num(rnd(r.qty-r.got)))+'</td><td>'+dt(r.date)+'<br><b>'+(r.promise?dt(r.promise):fin?'—':'A definir')+'</b></td><td><b class="'+(estado==='Recibido'?'verde':estado==='Observado'?'rojo':'')+'">'+esc(estado)+'</b>'+(vencido?'<div class="rojo">Atraso de '+diff(S.today,r.due)+' d</div>':'')+'</td></tr>'
+ }).join('')
+ const logistica=rs.map((r,i)=>{
+ const datos=[r.buyer&&'Responsable · '+r.buyer,r.vendor&&'Proveedor · '+r.vendor,r.po&&'OC '+r.po,r.transport].filter(Boolean).join('   /   ')
+ const historial=r.events.filter(e=>['Despacho','Entrega directa','Recepción','Devolución','Cancelar'].includes(e.action)).map(e=>'<div>'+esc(e.action)+' · '+dt(e.when||e.date||e.stamp)+(e.qty?' · '+num(e.qty)+' '+esc(r.unit):'')+(e.slip?' · Remito '+esc(e.slip):'')+(e.vendor?' · '+esc(e.vendor):'')+(e.receiver?' · '+esc(e.receiver):'')+(e.condition?' · '+esc(e.condition):'')+(e.action==='Cancelar'?' · '+esc(e.note):'')+'</div>').join('')
+ const extra=texto('En tránsito ·',r.transit>0?num(r.transit)+' '+r.unit+' por confirmar':'')+texto('Fecha original ·',r.firstPromise&&r.firstPromise!==r.promise?dt(r.firstPromise):'')+texto('Comentario ·',r.comment)+r.issues.filter(x=>!x.solution).map(x=>texto('Incidencia abierta ·',x.note||x.condition||'Revisar con obra')).join('')
+ return datos||historial||extra?'<section><b>'+serie(i)+' &nbsp;'+esc(r.desc)+'</b><div>'+esc(datos)+'</div>'+historial+extra+'</section>':''
+ }).join('')
+ const doc=document.createElement('div')
+ doc.id='ticketA4'
+ doc.innerHTML='<div class="pdfTop"><img src="./blue-steel.png" alt=""><div>BLUE STEEL S.A.<small>COMPRAS Y LOGÍSTICA</small></div><div>'+esc(o.ticket)+'<small>Solicitado el '+dt(o.stamp)+'</small></div></div>'+
+ '<div class="pdfTitle">Solicitud de suministros<span>'+esc(ops.general(o))+'</span></div>'+
+ '<div class="pdfInfo">'+meta('Obra',o.site)+meta('Sector',o.sector)+meta('Solicitante',o.name)+meta('Lugar de entrega',o.address)+meta('Fecha requerida',dt(o.date))+meta('Prioridad',o.priority)+'</div>'+
+ texto('Justificación ·',o.reason)+texto('Observaciones ·',o.note)+texto('Adjunto ·',o.file?.name)+
+ '<div class="pdfKpi">'+meta('Suministros',String(rs.length))+meta('Completos',String(completos))+meta('Pendientes',String(rs.length-completos-cancelados))+meta('Cancelados',String(cancelados))+'</div>'+
+ titulo('Detalle por suministro')+
+ tabla(['Material y especificación','Unid.','Pedido','Enviado','Recibido','Falta','Requerida<br>Prevista','Estado'],[28,8,9,10,10,8,13,14],materiales)+
+ '<p>«Falta» indica cuánto queda por recibir en obra, incluido lo que está en tránsito. Las cantidades se expresan en la unidad de cada material.</p>'+
+ (logistica?titulo('Coordinación y entregas')+logistica:'')+
+ '<div class="pdfFin">'+esc(o.ticket)+' &nbsp; / &nbsp; '+esc(o.site)+' &nbsp; · &nbsp; '+(o.closed?'Cierre '+dt(o.closed):'Actualizado al '+dt(new Date().toISOString()))+'</div>'
+ const pie=document.createElement('style')
+ const leyenda=doc.querySelector('.pdfFin').textContent.replace(/\s+/g,' ').slice(0,94)
+ pie.textContent='@media print{@page{@bottom-left{content:'+JSON.stringify(leyenda)+';font:8pt Arial;color:#526883}}}'
+ doc.append(pie)
+ document.body.append(doc)
+}
 
