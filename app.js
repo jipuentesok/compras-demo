@@ -14,8 +14,8 @@ function activarGit(){
  modal.close();barGit()
  if(githubActivo())leerGit()
 }
-const camposGit=['id','desc','unit','qty','date','sent','got','state','buyer','vendor','po','type','transport','promise','dispatch','slip','effective','comment']
-const eventosGit=['action','actor','stamp','qty','rejected','date','slip','vendor','status','promise','when','condition']
+const camposGit=['id','desc','unit','qty','date','sent','got','state','buyer','vendor','po','type','transport','promise','dispatch','slip','effective','comment','plannedQty','plannedSlip']
+const eventosGit=['action','actor','stamp','qty','rejected','date','slip','vendor','status','promise','when','condition','plannedSlip']
 function camposPermitidos(o,campos){
  return Object.fromEntries(campos.filter(k=>typeof o[k]==='string'||typeof o[k]==='number').map(k=>[k,o[k]]))
 }
@@ -230,10 +230,30 @@ function quantity(q){check(typeof q==='number'&&q>0&&q<=1e9&&round(q)===q,'Canti
  if(key==='state')check(!l.sent&&!l.issues.some(x=>!x.solution)&&['Recibido','En revisión','Pendiente de aclaración','En gestión','Reserva'].includes(b.state))
  e[key]=l[key]=b[key]
  }
- }else if(a==='Despacho'){
- check(can(u,4)&&quantity(q)<=round(l.qty-l.sent)&&b.vendor&&b.slip&&valid(b.date)&&b.date<=day(),'Revisá saldo, fecha, proveedor y remito')
+ }else if(a==='Despacho'||a==='Programar entrega'){
+ const plan=a==='Programar entrega'
+ check(can(u,plan?3:4),plan?'No tenés permiso para programar entregas.':'No tenés permiso para registrar despachos.')
+ const saldo=round(l.qty-l.sent)
+ check(quantity(q)<=saldo,'La cantidad supera el saldo por enviar de '+saldo+' '+l.unit+'.')
+ check(typeof b.vendor==='string'&&b.vendor.trim(),'Ingresá el proveedor.')
+ check(!b.slip||typeof b.slip==='string','Revisá el número de remito.')
+ if(plan){
+ check(valid(b.promise)&&b.promise>=day(),'La entrega programada debe ser hoy o más adelante.')
+ Object.assign(l,{plannedQty:q,plannedSlip:b.slip||'',vendor:b.vendor,promise:b.promise,state:'Entrega programada'})
+ Object.assign(e,{qty:q,vendor:b.vendor,plannedSlip:b.slip||'',promise:b.promise})
+ }else{
+ check(b.slip?.trim(),'Ingresá el número de remito de la salida.')
+ check(valid(b.date),'Completá la fecha real de salida.')
+ check(b.date<=day(),'La salida no puede ser futura. Indicá la fecha prevista en Entrega a obra.')
+ if(b.promise){
+ check(can(u,3),'No tenés permiso para cambiar la entrega prevista.')
+ check(valid(b.promise)&&b.promise>=b.date,'La entrega prevista no puede ser anterior a la salida.')
+ if(l.promise!==b.promise)e.promise=l.promise=b.promise
+ }
  Object.assign(e,{qty:q,vendor:b.vendor,slip:b.slip,date:b.date})
  Object.assign(l,{sent:round(l.sent+q),vendor:b.vendor,slip:b.slip,dispatch:b.date,state:'Despachado'})
+ delete l.plannedQty;delete l.plannedSlip
+ }
  }else if(a==='Recepción'){
  check(can(u,5)&&['Recibido conforme','Recibido parcialmente','Material incorrecto','Material deteriorado','Faltante de cantidades','Entrega rechazada'].includes(b.condition)&&b.receiver&&b.condition&&b.when&&Date.parse(b.when+'-03:00')<=Date.now())
  let rejected=b.rejected||0
@@ -451,19 +471,56 @@ function detail(n){
  return '<hr><h3>'+esc(r.id||'Sin código')+' · '+esc(r.desc)+'</h3>'+pill(r.state)+' '+esc(r.note)+file(r.file)+'<p>Requerida '+dt(r.date)+' · Comprometida '+dt(r.promise)+' · Recibida '+dt(r.effective)+'</p>'+table(['Unidad','Pedido','Enviado','Recibido','Por enviar','En tránsito','Pendiente'],[[esc(r.unit),r.qty,r.sent,r.got,r.pending,r.transit,r.left]])+'<p>'+esc([r.buyer,r.vendor,r.po,r.comment].filter(Boolean).join(' · '))+'</p><div class="row">'+(!o.closed&&r.state!=='Cancelado'?((can(2)||can(3)?action('Gestión'):'')+(can(4)&&r.pending?action('Despacho'):'')+(can(5)&&r.transit?action('Recepción'):'')+(can(5)&&r.got?action('Devolución'):'')+(can(2)&&r.issue?action('Resolver'):'')+action('Comentario')+(can(2)&&!r.sent&&!r.issue?action('Cancelar'):'')+(can(9)&&r.left&&!r.transit&&!r.issue?action('Cierre excepcional'):'')):'')+'</div>'+r.events.map(e=>'<p>'+dt(e.stamp)+' · '+esc(e.actor)+' · <b>'+esc(e.action)+'</b> '+esc(Object.entries(e).filter(([k,v])=>!['action','stamp','actor','file','photo'].includes(k)&&v!=='').map(([k,v])=>(labels[k]||k)+' '+(['promise','date','when'].includes(k)?dt(v):v)).join(' · '))+file(e.file)+file(e.photo)+'</p>').join('')
  }).join(''))
 }
-const labels={...columns,qty:'Cantidad',date:'Fecha',when:'Fecha',rejected:'Rechazado',condition:'Resultado',receiver:'Recibe',status:'Estado'}
+const labels={...columns,plannedSlip:"Remito previsto",qty:'Cantidad',date:'Fecha',when:'Fecha',rejected:'Rechazado',condition:'Resultado',receiver:'Recibe',status:'Estado'}
+function modoDespacho(){
+ const plan=val('modo')==='Programar entrega'
+ const salida=$('date')
+ if(salida.value>S.today){
+ $('promise').value=salida.value
+ salida.value=S.today
+ $('modo').value='Programar entrega'
+ return modoDespacho()
+ }
+ salida.parentElement.style.display=plan?'none':'grid'
+ $('ayudaSalida').innerText=plan?'Se guarda la fecha de entrega sin descontar del saldo. Cuando salga el material, volvé a Despacho y registrá la salida.':'Registrá la salida real. La entrega a obra puede ser en una fecha futura.'
+ $('slip').parentElement.firstChild.textContent=plan?'Remito previsto (opcional)':'Remito de salida'
+ $('error').innerText=''
+}
 function movement(key,a){
  let r=rows.find(x=>x.key===key);active=r
  let h=''
  if(a==='Gestión')h=(can(2)?(!r.sent&&!r.issue?field('state','Estado',r.state,['',...statuses]):'')+['buyer','vendor','po','type','transport','internal','comment'].map(k=>field(k,columns[k],r[k],'text',k==='vendor'?'list="vendorList"':'')).join(''):'')+(can(3)?field('promise','Fecha comprometida',r.promise,'date'):'')
- if(a==='Despacho')h=field('qty','Cantidad a enviar',r.pending,'number')+field('vendor','Proveedor',r.vendor,'text','list="vendorList"')+field('slip','Remito')+field('date','Fecha de despacho',S.today,'date')
+ if(a==='Despacho')h=(can(3)?field('modo','Operación','Registrar salida',['Registrar salida','Programar entrega'],'onchange="modoDespacho()"'):'')+'<div class="wide muted" id="ayudaSalida"></div>'+field('qty','Cantidad · saldo '+r.pending+' '+esc(r.unit),r.plannedQty||r.pending,'number','min="0.001" step="0.001" max="'+r.pending+'"')+field('vendor','Proveedor',r.vendor,'text','list="vendorList"')+field('slip','Remito de salida',r.plannedSlip)+field('date','Fecha real de salida',S.today,'date','onchange="modoDespacho()"')+(can(3)?field('promise','Entrega a obra (fecha prevista)',r.promise>=S.today?r.promise:'','date'):'')
  if(a==='Recepción')h=field('qty','Cantidad conforme',r.transit,'number')+field('rejected','Rechazada o faltante',0,'number')+field('receiver','Recibe',S.me.name)+field('when','Fecha y hora',new Date(Date.now()-10800000).toISOString().slice(0,16),'datetime-local')+field('condition','Estado del material','',['Recibido conforme','Recibido parcialmente','Material incorrecto','Material deteriorado','Faltante de cantidades','Entrega rechazada'])+field('photo','Foto de materiales','','file')
  if(a==='Devolución')h=field('qty','Cantidad devuelta','','number')
  pop(a+' · '+r.desc,'<p>'+r.ticket+' · '+esc(r.site)+' · '+esc(r.unit)+'</p><div class="fields">'+h+field('note','Observaciones / motivo')+field('proof','Remito o respaldo','','file')+'</div>'+btn('Volver','detail('+r.o.n+')')+btn('Registrar','commit('+arg(a)+')','primary'))
+ if(a==='Despacho'&&can(3))modoDespacho()
 }
 async function commit(action){
+ const button=modal.querySelector('button.primary')
+ if(button?.disabled)return
+ if(button)button.disabled=true
+ try{await guardarMovimiento(action)}
+ catch(e){$('error').innerText=e.message;modal.scrollTop=0}
+ finally{if(button)button.disabled=false}
+}
+async function guardarMovimiento(action){
  let r=active,b={action}
  for(let k of 'qty vendor slip date rejected receiver when condition state buyer po type transport internal comment promise note'.split(' '))if($(k)&&(!['promise','state'].includes(k)||val(k)&&val(k)!==r[k]))b[k]=['qty','rejected'].includes(k)?Number(val(k)):val(k)
+ if(action==='Despacho'){
+ const plan=val('modo')==='Programar entrega'
+ if(!(b.qty>0)||rnd(b.qty)!==b.qty)throw Error('Ingresá una cantidad positiva con hasta tres decimales.')
+ if(b.qty>r.pending)throw Error('Quedan '+r.pending+' por enviar ('+r.unit+'). Revisá la cantidad.')
+ if(!b.vendor)throw Error('Ingresá el proveedor.')
+ if(plan){
+ b.action='Programar entrega';b.promise=val('promise');delete b.date
+ if(!b.promise||b.promise<S.today)throw Error('Elegí hoy o una fecha futura para la entrega a obra.')
+ }else{
+ if(!b.slip)throw Error('Ingresá el número de remito de la salida.')
+ if(!b.date||b.date>S.today)throw Error('Indicá una salida de hoy o anterior. Usá Entrega a obra para la fecha futura.')
+ if(b.promise&&b.promise<b.date)throw Error('La entrega prevista no puede ser anterior a la salida.')
+ }
+ }
  b.file=await upload('proof');b.photo=await upload('photo')
  await update([r],b);detail(r.o.n)
 }
@@ -573,6 +630,7 @@ function obraHome(){
 function obraCards(rs){
  return rs.map(r=>'<section class="box inner obraCard"><div class="between">'+ticket(r.o)+pill(r.state)+'</div><h3>'+esc(r.desc)+'</h3><p>'+esc(r.site)+' · '+(r.promise?'Comprometida':'Requerida')+' '+dt(r.due)+'</p><div class="between"><b>'+esc(r.transit||r.left)+' '+esc(r.unit)+' '+(r.transit?'en tránsito':'pendientes')+'</b>'+(r.transit&&can(5)?btn('Recibir','movement('+arg(r.key)+',"Recepción")','on','package-check'):btn('Ver detalle','detail('+r.o.n+')','link','chevron-right'))+'</div></section>').join('')||'<p class="inner">Sin registros para mostrar.</p>'
 }
+
 
 
 
