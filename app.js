@@ -728,6 +728,70 @@ function consolidate(){
  $('body').innerHTML='<div class="box inner"><h2>Necesidades por obra</h2><p>Saldo por enviar con igual código y unidad. Se excluyen solicitudes sin código.</p>'+btn('Solicitud de cotización','quote()','primary')+btn('Excel','xlsx()')+html+'</div>'
 }
 function quote(){let data=exportData.slice(1).map(r=>[...r.slice(0,3),r.at(-2),'']);pop('Blue Steel S.A. · Solicitud de cotización','<p>'+dt(S.today)+' · Indicar precio unitario, plazo y condiciones de entrega.</p>'+table(['Código','Descripción','Unidad','Cantidad','Precio'],data.map(r=>r.map(esc)))+btn('PDF','print()')+btn('Excel','quoteExcel()'));window.quoteExcel=()=>xlsx([['Código','Descripción','Unidad','Cantidad','Precio'],...data])}
+let jefes=[],criterioJefe='urg',porcentajeJefe=false
+const decJefe=n=>n.toLocaleString('es-AR',{minimumFractionDigits:1,maximumFractionDigits:1})
+const diasJefe=n=>decJefe(n)+' días'
+function agruparJefes(data){
+ const grupos=new Map()
+ for(const r of data){
+ const o=r.o
+ if(o.by==='compras'||S.users?.some(u=>u.id===o.by&&u.role!=='Encargado de obra'))continue
+ const nombre=o.name||'Sin nombre'
+ const key=['obra','demo'].includes(o.by)?nombre:o.by||nombre
+ if(!grupos.has(key))grupos.set(key,{nombre,pedidos:new Map()})
+ const tickets=grupos.get(key).pedidos
+ const fecha=r.date||o.date
+ if(!tickets.has(o.n)||tickets.get(o.n).fecha>fecha)tickets.set(o.n,{o,fecha,dias:diff(fecha,localDay(o.stamp))})
+ }
+ return [...grupos.values()].map(({nombre,pedidos},i)=>{
+ const lista=[...pedidos.values()].sort((a,b)=>a.dias-b.dias)
+ const total=lista.length,urg=lista.filter(t=>t.o.priority==='Urgente').length,crit=lista.filter(t=>t.o.priority==='Crítica').length
+ const promedio=lista.reduce((s,t)=>s+t.dias,0)/total
+ const mediana=(lista[Math.floor((total-1)/2)].dias+lista[Math.floor(total/2)].dias)/2
+ return {nombre,i,lista,total,urg,crit,ambos:urg+crit,promedio,mediana,obras:[...new Set(lista.map(t=>t.o.site))].join(', ')}
+ })
+}
+function verJefe(i,solo=false){
+ const g=jefes[i]
+ const lista=g.lista.filter(t=>!solo||prioridadJefe(t.o))
+ pop(g.nombre+' · '+lista.length+' pedidos','<p>'+esc(g.obras)+'</p><p>'+g.urg+' urgentes · '+g.crit+' críticos · Promedio general de '+diasJefe(g.promedio)+' · Mediana de '+diasJefe(g.mediana)+'</p>'+table(['Ticket','Obra','Prioridad','Carga','Requerida','Días'],lista.map(({o,fecha,dias})=>[ticket(o),esc(o.site),pill(o.priority),dt(localDay(o.stamp)),dt(fecha),dias]))+'<p>Los días negativos indican que la fecha requerida era anterior a la carga.</p>')
+}
+function prioridadJefe(o){return criterioJefe==='urg'?o.priority==='Urgente':criterioJefe==='crit'?o.priority==='Crítica':o.priority!=='Normal'}
+function pintarJefes(){
+ const panel=$('jefes')
+ if(!panel)return
+ if(!jefes.length){panel.innerHTML='<div class="box inner">Sin solicitudes de obra para estos filtros.</div>';return}
+ const total=jefes.reduce((s,g)=>s+g.total,0),lista=jefes.flatMap(g=>g.lista)
+ const cuantos=lista.filter(t=>prioridadJefe(t.o)).length
+ const valor=g=>g[criterioJefe]/(porcentajeJefe?g.total:1)
+ const ranking=jefes.slice().sort((a,b)=>valor(b)-valor(a)||b.total-a.total||a.nombre.localeCompare(b.nombre,'es'))
+ const dias=jefes.slice().sort((a,b)=>b.promedio-a.promedio)
+ const promedio=lista.reduce((s,t)=>s+t.dias,0)/total
+ const titulo={urg:'Urgentes',crit:'Críticos',ambos:'Urgentes y críticos'}[criterioJefe]
+ const max=valor(ranking[0])
+ const lideres=ranking.filter(g=>valor(g)===max).map(g=>esc(g.nombre))
+ const etiqueta=g=>porcentajeJefe?decJefe(100*valor(g))+' %':g[criterioJefe]+' de '+g.total
+ const tope=Math.max(1,...dias.map(g=>Math.abs(g.promedio)))
+ const color=criterioJefe==='crit'?'#cc3553':'#e47a1c'
+ const barras=(grupo,plazo)=>grupo.map(g=>{
+ const width=plazo?100*Math.abs(g.promedio)/tope:100*valor(g)/(porcentajeJefe?1:max||1)
+ const relleno=plazo?(g.promedio<0?'#be3151':'#2368db'):color
+ return '<button class="jfila" onclick="verJefe('+g.i+','+!plazo+')" title="'+esc(g.obras)+'"><span>'+esc(g.nombre)+'</span><strong>'+ (plazo?diasJefe(g.promedio):etiqueta(g))+'</strong><span class="jpista"><span style="width:'+width+'%;background:'+relleno+'"></span></span></button>'
+ }).join('')
+ const bandas=[['0 días o menos',t=>t.dias<=0,'#c93956'],['1–2 días',t=>t.dias>=1&&t.dias<3,'#e68126'],['3–6 días',t=>t.dias>=3&&t.dias<7,'#2a6ad6'],['7 días o más',t=>t.dias>=7,'#128372']].map(([s,f,c])=>[s,lista.filter(f).length,c])
+ const h=bandas.map(([s,n,c])=>'<span style="width:'+100*n/total+'%;background:'+c+'"></span>').join('')
+ const leyenda=bandas.map(([s,n,c])=>'<span><b style="color:'+c+'">●</b> '+s+' · <b>'+n+'</b></span>').join('')
+ panel.innerHTML='<div class="box inner"><div class="between"><h2>Comparación de jefes de obra</h2><select aria-label="Prioridades a comparar" onchange="criterioJefe=this.value;pintarJefes()">'+Object.entries({urg:'Urgentes',crit:'Críticos',ambos:'Urgentes y críticos'}).map(([k,t])=>'<option value="'+k+'" '+(k===criterioJefe?'selected':'')+'>'+t+'</option>').join('')+'</select></div>'+
+ '<div class="jres"><div class="jaro" style="background:conic-gradient('+color+' '+100*cuantos/total+'%,#dce6f4 0)"><b>'+decJefe(cuantos*100/total)+' %</b></div><div><small>'+titulo+'</small><h2>'+cuantos+' de '+total+' pedidos</h2></div><div><small>'+(porcentajeJefe?'Mayor porcentaje':'Mayor cantidad')+'</small><h2>'+(max?lideres.join(' · '):'Sin casos')+'</h2></div><div><small>Anticipación promedio</small><h2>'+diasJefe(promedio)+'</h2></div></div>'+
+ '<div class="jgraficos"><section><div class="between"><h3>'+titulo+'</h3><div>'+btn('Cantidad','porcentajeJefe=false;pintarJefes()',porcentajeJefe?'':'on')+btn('% del total','porcentajeJefe=true;pintarJefes()',porcentajeJefe?'on':'')+'</div></div><p>Sobre los pedidos de cada jefe</p>'+barras(ranking,false)+'</section><section><div class="between"><h3>Anticipación promedio</h3></div><p>Todas las prioridades · días corridos</p>'+barras(dias,true)+'</section></div>'+
+ '<h3>Anticipación de los '+total+' pedidos</h3><div class="jbandas">'+h+'</div><div class="row jleyenda">'+leyenda+'</div><p>Seleccioná una barra para abrir los tickets. Cada pedido cuenta una vez, desde la fecha de carga en Buenos Aires hasta la primera fecha requerida de los materiales filtrados. El mismo día cuenta como 0.</p><details><summary>Ver detalle por jefe y obra</summary>'+table(['Solicitante','Obras','Pedidos','Urgentes','Críticos','Promedio','Mediana'],ranking.map(g=>[btn(g.nombre,'verJefe('+g.i+')','link'),esc(g.obras),g.total,g.urg,g.crit,diasJefe(g.promedio),diasJefe(g.mediana)]))+'</details></div>'
+}
+function compararJefes(data){
+ jefes=agruparJefes(data)
+ $('stats').insertAdjacentHTML('afterbegin','<div id="jefes"></div>')
+ pintarJefes()
+}
+
 function bi(){
  $('body').innerHTML='<div class="box inner"><div class="fields">'+field('from','Desde',fechaRelativa(S.today,-13),'date')+field('to','Hasta',S.today,'date')+['site','name','vendor','cat','buyer'].map(k=>field('b'+k,columns[k],'',['',...new Set(rows.map(r=>r[k]).filter(Boolean))])).join('')+'</div>'+'<label><input type=checkbox id=soloSim onchange=stats()> Solo casos SIM</label> '+btn('Aplicar','stats()','primary')+btn('Últimos 14 días','bi()')+btn('Todo el historial','historialDemo()')+'</div><div id="stats"></div>';stats()
 }
@@ -738,6 +802,7 @@ function stats(){
  let hours=(a,b)=>(Date.parse(a)-Date.parse(b))/36e5
  let measures=[['Pedidos generados',n],['Abiertos',orders.filter(o=>!o.closed).length],['Cerrados',orders.filter(o=>state(o)==='Cerrado').length],['Pendientes',count(data.filter(r=>r.left))],['Vencidos',count(data.filter(r=>r.late))],['Urgentes y críticos',urgent],['Urgencias / pedidos',pct(urgent,n)],['Renglones pendientes',data.filter(r=>r.left).length],['Renglones parciales',data.filter(r=>r.got&&r.left).length],['Incidencias',issues.length],['Horas hasta primera gestión',avg(orders.map(o=>hours(o.lines.flatMap(l=>l.events).filter(e=>['Gestión','Despacho'].includes(e.action)).map(e=>e.stamp).sort()[0],o.stamp)).filter(Number.isFinite))],['Horas hasta entrega completa',avg(complete.map(r=>hours(r.effective+'-03:00',r.stamp)))],['Horas hasta cierre',avg(orders.filter(o=>o.closed).map(o=>hours(o.closed,o.stamp)))],['A tiempo / comprometidas completas',pct(complete.filter(r=>r.promise&&r.effective.slice(0,10)<=r.promise).length,complete.filter(r=>r.promise).length)],['A tiempo / requeridas completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.date).length,complete.length)],['Completas a tiempo / vencidas o completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.due).length,data.filter(r=>r.late||r.got===r.qty).length)],['Recepciones por pedido',n?(deliveries.length/n).toFixed(2):'—'],['Reprogramaciones',data.reduce((n,r)=>n+Math.max(0,r.events.filter(e=>e.promise).length-1),0)],['Recepciones con incidencia',pct(issues.filter(x=>x.action==='Recepción').length,deliveries.length)]]
  $('stats').innerHTML=resumenObras(data,orders)+'<div class="cards">'+measures.map(([t,v])=>'<div class="card">'+t+'<strong style="color:'+(!String(v).includes('%')?'':parseFloat(v)>=90?'#078664':'#bb6116')+'">'+v+'</strong></div>').join('')+'</div>'+[['Pedidos por obra','site',data],['Pedidos por solicitante','name',data],['Urgencias por obra','site',data.filter(r=>r.priority!=='Normal')],['Materiales más solicitados','desc',data],['Evolución mensual','month',data]].map(([t,k,rs])=>'<div class="box inner"><h2>'+t+'</h2>'+Object.entries(rs.reduce((m,r)=>{const key=k==='month'?localDay(r.stamp).slice(0,7):r[k];(m[key]??=[]).push(r);return m},Object.create(null))).sort((a,b)=>k==='month'?a[0].localeCompare(b[0]):count(b[1])-count(a[1])).map(([s,g])=>'<details><summary>'+esc(s)+' · '+count(g)+' pedidos</summary>'+[...new Set(g.map(r=>ticket(r.o)))].join(' ')+'</details><div class="bar" style="width:'+count(g)*100/n+'%"></div>').join('')+'</div>').join('')
+ compararJefes(data)
 }
 refresh()
 setInterval(async()=>{
@@ -759,6 +824,7 @@ function obraHome(){
 function obraCards(rs){
  return rs.map(r=>'<section class="box inner obraCard"><div class="between">'+ticket(r.o)+pill(r.state)+'</div><h3>'+esc(r.desc)+'</h3><p>'+esc(r.site)+' · '+(r.promise?'Comprometida':'Requerida')+' '+dt(r.due)+'</p><div class="between"><b>'+esc(r.transit||r.left)+' '+esc(r.unit)+' '+(r.transit?'en tránsito':'pendientes')+'</b>'+(r.transit&&can(5)?btn('Recibir','movement('+arg(r.key)+',"Recepción")','on','package-check'):btn('Ver detalle','detail('+r.o.n+')','link','chevron-right'))+'</div></section>').join('')||'<p class="inner">Sin registros para mostrar.</p>'
 }
+
 
 
 

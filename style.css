@@ -6,3 +6,21 @@ th:has(input[type=checkbox]),td:has(>input[type=checkbox]){width:42px;min-width:
 .obraTop>.row,.obraTop .primary{width:100%}.obraTop .primary{padding:15px;font-size:16px}.shortcuts .card{display:grid;justify-items:start;font-size:14px;color:#142849;padding:14px;gap:10px}.obraCard{margin:10px 0;padding:14px}.obraCard h3{margin-top:8px}.obraCard .link{min-height:28px}.obraCard b{font-size:13px}
 @media(max-width:600px){.pad:has(.obraTop){padding:20px 16px}.shortcuts{margin:14px 0}.shortcuts .card{font-size:13px}dialog .fields input,dialog .fields select{font-size:16px;min-height:44px}dialog:has(#sectors)>button{width:100%;margin:4px 0}dialog:has(#sectors){max-height:98dvh}#address{color:#536681}.fields:has(#sectors){gap:10px;margin:12px 0}}
 @media(max-width:600px){dialog:has(#receiver) .fields{grid-template-columns:1fr 1fr;gap:10px}dialog:has(#receiver) label:nth-child(n+3){grid-column:1/-1}dialog:has(#receiver) label{font-size:12px}dialog input[type=file]{font-size:13px!important}}
+#jefes .jres{display:flex;align-items:center;gap:20px;flex-wrap:wrap;background:#f3f7fd;border-radius:12px;padding:16px;margin:14px 0 22px}
+#jefes .jres>div:not(.jaro){flex:1;min-width:130px}
+#jefes .jres h2{font-size:18px;margin:4px 0 0}
+.jaro,.jaro b{display:grid;place-items:center;border-radius:50%;width:84px;height:84px}
+.jaro b{width:66px;height:66px;background:white;font-size:14px}
+.jgraficos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}
+.jgraficos section>.between{min-height:42px}
+.jgraficos h3{margin:0}
+.jgraficos .between button{font-size:12px;padding:7px 9px}
+.jgraficos p{font-size:13px}
+.jfila{display:grid;grid-template-columns:1fr auto;text-align:left;white-space:normal;width:100%;padding:8px;gap:5px;border:none;font-size:13px;font-weight:500}
+.jfila strong{font-variant-numeric:tabular-nums}
+.jpista,.jbandas{grid-column:1/-1;background:#eaf0f8;display:flex;overflow:hidden;border-radius:6px;height:9px}
+.jpista span{border-radius:5px}
+.jbandas{height:15px}
+.jleyenda{margin:10px 0 18px;gap:18px;font-size:13px}
+@media(max-width:1050px){.jgraficos{grid-template-columns:1fr;gap:18px}}
+@media(max-width:570px){#jefes .jres{gap:12px;padding:12px}#jefes .jres h2{font-size:16px}#jefes .jres>div:last-child{flex-basis:100%}.jleyenda{gap:8px}.jaro{width:76px;height:76px}.jaro b{height:60px;width:60px;font-size:13px}.jfila{padding:9px 2px}}
