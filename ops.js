@@ -143,7 +143,7 @@ const ops=(()=>{
  const actions=()=>['Editar','Comenzar gestión','Compra','Reprogramar',...(can(4)?['Despacho']:[]),...(can(5)?['Recepción']:[]),'Observar','Resolver','Cancelar',...(can(9)?['Entrega directa','Reabrir']:[])]
  function botones(id=''){
  const a=t=>'form('+arg(t)+','+arg(id)+')'
- return B('Registrar movimiento',a('Compra'),'primary')+B('Asignar datos',a('Editar'))+B('Despachar',a('Despacho'))+B('Incidencia',a('Observar'))
+ return (id&&get(id).issue?btn('Cerrar incidencia','movement('+arg(id)+',"Resolver")','primary','check'):'')+B('Registrar movimiento',a('Compra'),'primary')+B('Asignar datos',a('Editar'))+B('Despachar',a('Despacho'))+B('Incidencia',a('Observar'))
  }
  function barra(){
  $('opBar').innerHTML=sel.size?'<b>'+sel.size+' seleccionados</b>'+botones()+B('Excel selección','excel(true)')+B('Deseleccionar','todos(false)','link'):''
