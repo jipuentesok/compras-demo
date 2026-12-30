@@ -1,10 +1,11 @@
 const ops=(()=>{
  const base=['ticket','site','desc','qty','date','vendor','promise','bought','sent','got','transit','state','internal']
  const names={ticket:'Ticket',site:'Obra',desc:'Material y especificación',qty:'Solicitado',date:'Requerida',vendor:'Proveedor',promise:'Prevista',bought:'Comprado',sent:'Despachado',got:'Recibido',transit:'Por recibir',state:'Estado',internal:'Nota interna',buyer:'Responsable',firstPromise:'Prevista original',buy:'Por comprar',ship:'Por despachar',left:'Falta cumplir',pct:'Avance %',priority:'Prioridad',name:'Solicitante',stamp:'Solicitud',id:'Código',cat:'Rubro',attrs:'Especificación',unit:'Unidad',note:'Nota de obra',general:'Estado del ticket',po:'Orden de compra',price:'Precio unitario',slip:'Remito',dispatch:'Fecha del remito',transport:'Transporte',type:'Tipo de entrega',comment:'Visible para obra',effective:'Recepción',days:'Días desde alta',remain:'Días restantes',late:'Días de atraso',timely:'Fecha requerida',modified:'Último cambio',actor:'Modificado por',closed:'Cierre',issue:'Incidencias'}
- const widths=[108,99,156,82,86,110,108,91,99,77,72,121,110]
+ const widths=[108,99,156,82,86,110,122,91,99,77,72,121,110]
  const fechas=['date','promise','firstPromise','stamp','effective','dispatch','modified','closed']
  const tabs=['Por gestionar','Nuevos','En gestión','Pendientes de compra','Pendientes de despacho','Pendientes de recepción','Atrasados','Observados','Finalizados','Todos']
  const defaults=()=>({tab:0,query:'',filters:{},group:'',sort:'',dir:1,cols:base.slice(),widths:{},idle:4,near:S.config.days})
+ let ordenEdicion
  let cfg,user,list=[],visible=[],sel=new Set(),panel=null,working=false,undo=[],saved={},timer,dirty=new Map(),focusNext=null,scroll=[0,0],section
  const key=()=> 'mesa.v1.'+S.me.id
  const save=()=>localStorage.setItem(key(),JSON.stringify({cfg,saved}))
@@ -88,6 +89,7 @@ const ops=(()=>{
  visible=list.filter(r=>matches(r,cfg.tab)&&(!q||norm([...Object.keys(names).map(k=>display(r,k)),r.o.note,r.o.sector,...r.events.flatMap(e=>[e.slip,e.vendor,e.po,e.buyer,e.note])].join(' ')).includes(q))&&Object.entries(cfg.filters).every(([k,v])=>norm(display(r,k)+' '+(r[k]??'')).includes(norm(v))))
  visible.sort((a,b)=>(g&&comparar(a,b,g))||(k?(a[k]==null||a[k]===''||b[k]==null||b[k]===''?1:cfg.dir)*comparar(a,b,k):Number(b.priority==='Crítica')-Number(a.priority==='Crítica')||Number(b.priority==='Urgente')-Number(a.priority==='Urgente')||b.late-a.late||a.due.localeCompare(b.due)))
  sel=new Set(subset().map(r=>r.key))
+ if(ordenEdicion&&!g&&!k)visible.sort((a,b)=>(ordenEdicion.get(a.key)??Infinity)-(ordenEdicion.get(b.key)??Infinity))
  const width=c=>cfg.widths[c]||widths[base.indexOf(c)]||125
  const cols=cfg.cols
  const colgroup='<colgroup><col style="width:33px">'+cols.map(c=>'<col style="width:'+width(c)+'px">').join('')+'</colgroup>'
@@ -117,6 +119,11 @@ const ops=(()=>{
  if(editable(r,c)){
  const value=dirty.get(r.key+'|'+c)?.value??r[c]??''
  t='<input autocomplete="off" data-i="'+i+'" data-j="'+j+'" aria-label="'+names[c]+' '+esc(r.ticket)+'" type="'+(c==='promise'?'date':'text')+'" '+(c==='vendor'?'list="opVendors"':'')+' placeholder="—" value="'+esc(value)+'" onchange="ops.cambio(this)">'
+ }
+ if(c==='promise'&&editable(r,c)){
+ const iso=dirty.get(r.key+'|promise')?.v??r.promise
+ const v=iso?dt(iso):''
+ t='<div class="opFecha"><input type="text" autocomplete="off" inputmode="numeric" data-i="'+i+'" data-j="'+j+'" aria-label="Prevista '+esc(r.ticket)+'" placeholder="dd/mm/aaaa" title="Día/mes/año · Enter para confirmar" value="'+esc(v)+'" onfocus="this.select()" onblur="ops.fecha(this)"><input type="date" tabindex="-1" aria-label="Calendario '+esc(r.ticket)+'" value="'+esc(iso)+'" onchange="ops.calendario(this)"></div>'
  }
  if(c==='promise'&&r.aviso)t+='<small class="'+(r.late?'atraso':'cerca')+'">'+esc(r.aviso)+'</small>'
  if(c==='state'&&r.alerts.length)t+='<small class="infoOp" title="'+esc(r.alerts.join(' · '))+'">'+esc(r.alerts[0])+'</small>'
@@ -209,11 +216,11 @@ const ops=(()=>{
  const x=await api('change',{action:'Planilla',op:Date.now()+'-'+Math.random(),rows:[...groups.values()]})
  if(S.me?.id!==user)return
  if(formulario&&$('opPanel')){cerrar();sel.clear()}
- const a=document.activeElement,cell=a.closest('[data-i]'),pos=cell&&[visible[cell.dataset.i]?.key,cell.dataset.j,a.value,a.defaultValue]
- S=x;revision++;repintar()
+ const a=document.activeElement,cell=a.closest('[data-i]'),pos=cell&&[visible[cell.dataset.i]?.key,cell.dataset.j,a.value,a.defaultValue,a.selectionStart,a.selectionEnd]
+ ordenEdicion=new Map(visible.map((r,i)=>[r.key,i]));S=x;revision++;try{repintar()}finally{ordenEdicion=null}
  undo=changes.every(([,p])=>['Editar','Compra','Reprogramar','Comenzar gestión'].includes(p.tipo))?changes.map(([r])=>[r.key,get(r.key)?.o.v]):[]
  if($('opStatus'))$('opStatus').innerText='✓ Guardado · '+changes.length+' suministros'
- if(pos){const el=$('planilla')?.querySelector('tr[data-key="'+pos[0]+'"] td[data-j="'+pos[1]+'"]');if(el){const inp=el.querySelector('input');if(inp&&pos[2]!==pos[3])inp.value=pos[2];(inp||el).focus()}}
+ if(pos){const el=$('planilla')?.querySelector('tr[data-key="'+pos[0]+'"] td[data-j="'+pos[1]+'"]');if(el){const inp=el.querySelector('input');(inp||el).focus({preventScroll:true});if(inp&&inp.type==='text'){if(pos[2]!==pos[3])inp.value=pos[2];if(pos[4]!=null)inp.setSelectionRange(pos[4],pos[5])}}}
  }catch(e){if(!formulario&&$('mesa'))pintar();error(e.message);if($('opStatus'))$('opStatus').innerText='Sin guardar · '+e.message}
  finally{working=false;if(dirty.size)programar()}
  }
@@ -223,6 +230,30 @@ const ops=(()=>{
  }
 
 
+ function convertir(texto){
+ let v=texto.trim()
+ if(/^\d{8}$/.test(v))v=v.slice(0,2)+'/'+v.slice(2,4)+'/'+v.slice(4)
+ const iso=v.replace(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/,(_,d,m,y)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'))
+ if(!/^(19|20|21)\d\d-\d\d-\d\d$/.test(iso)||!Number.isFinite(Date.parse(iso))||new Date(iso).toISOString().slice(0,10)!==iso)throw Error('Fecha inválida. Usá día/mes/año, por ejemplo 31/12/2028. No se guardó el cambio.')
+ return iso
+ }
+ function calendario(el){
+ const txt=el.previousElementSibling
+ txt.value=el.value?dt(el.value):''
+ fecha(txt)
+ }
+ function fecha(el){
+ if(!el.isConnected||el.value===el.defaultValue)return
+ const r=get(el.closest('tr').dataset.key)
+ if(!r)return
+ const key=r.key+'|promise'
+ try{
+ const v=convertir(el.value)
+ el.value=el.defaultValue=dt(v);el.nextElementSibling.value=v
+ if(v===(dirty.get(key)?.v??r.promise))return
+ dirty.set(key,{r,k:'promise',v});programar()
+ }catch(e){el.value=el.defaultValue;el.nextElementSibling.value=dirty.get(key)?.v??r.promise??'';error(e.message)}
+ }
  function programar(){clearTimeout(timer);timer=setTimeout(guardar,180)}
  function cambio(el){
  const r=visible[el.dataset.i],k=cfg.cols[el.dataset.j]
@@ -241,7 +272,7 @@ const ops=(()=>{
  if(q===0)continue
  if(p.qty!==undefined)throw Error('Pegá una etapa de cantidades por vez.')
  p.tipo={bought:'Compra',sent:'Despacho',got:'Recepción'}[k];p.qty=q
- }else if(k==='promise')p.promise=v.replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,(_,d,m,y)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'))
+ }else if(k==='promise')p.promise=convertir(v)
  else p[k]=k==='price'?v.replace(',','.'):v.trim()
  batch.set(r,p)
  }
@@ -251,6 +282,11 @@ const ops=(()=>{
  }
  function tecla(e){
  const cell=e.target.closest('[data-i]');if(!cell||e.ctrlKey||e.metaKey||e.altKey)return
+ if(e.target.type==='date')return
+ if(e.target.closest('.opFecha')){
+ if(e.key==='Escape'){e.preventDefault();e.target.value=e.target.defaultValue;e.target.blur();return}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight')return
+ }
  const key=e.key,d=e.shiftKey?-1:1,n=cfg.cols.length
  let i=+cell.dataset.i,j=+cell.dataset.j
  if(key==='Tab')j+=d
@@ -262,6 +298,7 @@ const ops=(()=>{
  else return
  if(j<0){j=n-1;i--}if(j===n){j=0;i++}
  const td=$('planilla').querySelector('td[data-i="'+i+'"][data-j="'+j+'"]')
+ if(!td&&key==='Enter'){e.preventDefault();e.target.blur()}
  if(td){e.preventDefault();const el=td.querySelector('input')||td;el.focus();if(el.type==='text')el.select()}
  }
  function copiar(e){
@@ -302,7 +339,7 @@ const ops=(()=>{
  }
  tab(cfg.tab)
  }
- return {render:mesaRender,leave,busy:()=>!!(working||dirty.size||$("mesa")&&(panel||sel.size)),estado,general,badge,tab,buscar,agrupar,sort,marcar,todos,ancho,fila,cambio,limpiar,excel,config,aplicarConfig,cargar,restablecer,detalle,cerrar,form,aplicar,revertir,tickets(){view.by=true;go(1)}}
+ return {fecha,calendario,render:mesaRender,leave,busy:()=>!!(working||dirty.size||$("mesa")&&(panel||sel.size)),estado,general,badge,tab,buscar,agrupar,sort,marcar,todos,ancho,fila,cambio,limpiar,excel,config,aplicarConfig,cargar,restablecer,detalle,cerrar,form,aplicar,revertir,tickets(){view.by=true;go(1)}}
 })()
 
 

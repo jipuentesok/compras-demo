@@ -47,3 +47,9 @@
 #planilla th button:first-child{overflow-wrap:normal;font-size:10.5px}
 #planilla td input[type=date]{font-size:11px}
 
+
+.opFecha{position:relative}
+#planilla .opFecha input[type=text]{padding-right:23px;text-align:center;font-variant-numeric:tabular-nums}
+#planilla .opFecha input[type=date]{position:absolute;right:1px;top:1px;width:21px;height:calc(100% - 2px);padding:0;border:0;cursor:pointer;color:transparent;background:transparent}
+#planilla .opFecha input[type=date]::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;cursor:pointer;background-size:15px;background-position:center;opacity:.72}
+
