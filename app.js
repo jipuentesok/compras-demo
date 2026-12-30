@@ -1,3 +1,131 @@
+const fechaRelativa=(dia,delta)=>new Date(Date.parse(dia)+delta*86400000).toISOString().slice(0,10)
+function cargarQuincena(x){
+ if(x.periodoDemo===x.today)return
+ const obras=[
+ ['Parque del Lago','Lucía Ríos','Senderos,Canteros,Riego'],
+ ['Torre del Sur','Martín Vidal','Fundaciones,Planta baja,Escaleras'],
+ ['Escuela Horizonte','Sofía Acosta','Aulas,Patio,Sanitarios'],
+ ['Plaza del Sol','Diego Paredes','Solados,Parquización,Alumbrado'],
+ ['Centro Norte','Valeria Suárez','Consultorios,Acceso,Instalaciones'],
+ ['Polo Industrial Oeste','Nicolás Méndez','Nave 1,Depósito,Oficinas'],
+ ['Paseo del Río','Camila Torres','Veredas,Canteros,Pluvial'],
+ ['Viviendas Los Aromos','Andrés Luna','Bloque A,Bloque B,Espacios comunes']
+ ]
+ const extra=[
+ ['Geotextil 200 g/m²','Solados','m²',80],['Adoquín gris 10 × 20 cm','Solados','m²',40],
+ ['Caño PVC Ø110 mm × 4 m','Sanitaria','Unidad',12],['Codo PVC Ø110 mm','Sanitaria','Unidad',10],
+ ['Malla electrosoldada Q188','Estructuras','Paño',8],['Ladrillo hueco 12 × 18 × 33 cm','Albañilería','Unidad',300],
+ ['Cal hidratada 25 kg','Albañilería','Bolsa',12],['Cable unipolar 2,5 mm²','Electricidad','m',100],
+ ['Luminaria LED 40 W','Electricidad','Unidad',10],['Aspersor emergente','Riego','Unidad',8],
+ ['Tubo de riego Ø40 mm','Riego','m',60],['Piedra partida 6/20','Construcción','m³',6],
+ ['Revestimiento cerámico 30 × 30 cm','Terminaciones','m²',24],['Adhesivo para cerámicos 25 kg','Terminaciones','Bolsa',10],
+ ['Membrana asfáltica 4 mm','Aislaciones','Rollo',6]
+ ]
+ const proveedores=['Áridos del Sur','Acero Norte','Vivero del Valle','Color Central','Pisos del Oeste','Red Pluvial','Corralón del Parque','Luz Urbana','Riego Verde','Terminaciones Río']
+ const proveedor=[6,0,1,1,2,2,3,4,4,5,5,1,6,6,7,7,8,8,0,9,9,9]
+ const grupos=[[4,5,7,16,17,1],[0,2,3,11,18,1],[6,12,13,19,20,0],[7,8,1,4,15,14],[9,10,19,20,6,14],[11,3,0,18,14,21],[7,8,9,10,4,16],[0,12,13,6,9,21]]
+ const anexar=(lista,r)=>{if(!lista.some(t=>t.id===r.id))lista.push(r)}
+ obras.forEach(([id,jefe,sectors],i)=>anexar(x.sites,{id,jefe,sectors,address:'Acceso de prueba '+(i+1)+' · Portón principal'}))
+ proveedores.forEach(id=>anexar(x.vendors,{id,contact:'Proveedor ficticio'}))
+ const items=x.items.slice(0,7)
+ extra.forEach(([desc,cat,unit],i)=>{
+ const m={id:'SIM-'+String(i+1).padStart(3,'0'),desc,cat,unit,active:true,product:desc.split(' ')[0]}
+ anexar(x.items,m);items.push(m)
+ })
+ const cantidades=[40,6,20,30,8,60,6,...extra.map(m=>m[3])]
+
+ x.orders=x.orders.filter(o=>!(o.muestra&&o.v===1))
+ const existentes=new Set(x.orders.map(o=>o.n))
+ const lote=[]
+ for(let edad=0;edad<14;edad++){
+ const dia=fechaRelativa(x.today,-edad),base=Date.parse(dia)/86400000
+ const volumen=[1,5,4,6,5,4,3][new Date(dia).getUTCDay()]
+ const total=['12-25','01-01'].includes(dia.slice(5))?1:volumen
+ for(let j=0;j<total;j++){
+ const k=base*10+j,n=-k
+ if(existentes.has(n))continue
+ const idx=(base*3+j*5)%8,[site,name,sectores]=obras[idx],sector=sectores.split(',')[(base+j)%3]
+ const iso=(d,h,m=0)=>new Date(Date.parse(dia)+(24*d+h+3)*3600000+m*60000).toISOString()
+ const stamp=edad?iso(0,8+j,k%50):new Date(Math.max(Date.parse(iso(0,0)),Math.min(Date.now()-60000,Date.parse(iso(0,8+j,k%50))))).toISOString()
+ const urgente=k%11===0?'Crítica':k%4===0?'Urgente':'Normal'
+ const plazo=urgente==='Normal'?3:1
+ const date=fechaRelativa(dia,plazo)
+ const buyer=['Ana Demo','Bruno Paz','Clara Costa'][(base+j)%3]
+ const ticket='SIM-'+dia.replaceAll('-','').slice(2)+'-'+String(j+1).padStart(2,'0')
+ const o={muestra:true,n,v:1,ticket,by:'jefe-'+idx,name,site,sector,address:x.sites.find(s=>s.id===site).address,date,stamp,priority:urgente,reason:urgente==='Normal'?'':urgente==='Crítica'?'Riesgo de detener el frente de trabajo':'Adelanto de la cuadrilla',lines:[]}
+ for(let z=0;z<1+(base+j)%3;z++){
+ const i=grupos[idx][(base+j+z)%6],m=items[i],qty=cantidades[i]*(1+(base+j+z)%3)
+ const l={...m,qty,sent:0,got:0,state:'Recibido',events:[],issues:[]}
+ o.lines.push(l)
+ if(!edad)continue
+ const evento=(action,actor,stamp,datos)=>l.events.push({action,actor,stamp,...datos})
+ const modo=(base*7+j*3+z)%13
+ l.buyer=buyer
+ l.state=modo===0?'Pendiente de aclaración':modo===1?'En revisión':'En gestión'
+ evento('Gestión',buyer,iso(0,9+j,15),{buyer,status:l.state})
+ if(modo<=1&&edad<7)continue
+ l.vendor=proveedores[proveedor[i]];l.po='OC-'+k+'-'+(z+1)
+ if(modo===2&&edad<=5)continue
+ const compromiso=plazo+(modo===3?2:0)
+ l.promise=fechaRelativa(dia,compromiso);l.state='Entrega programada'
+ evento('Gestión',buyer,iso(0,10+j,20),{promise:date,vendor:l.vendor,status:l.state})
+ if(modo===3)evento('Gestión',buyer,iso(0,16),{promise:l.promise,status:l.state})
+ const salida=modo===4?compromiso+1:Math.max(1,compromiso-1)
+ if(edad<=salida)continue
+ function enviar(d,q,seq){
+ const slip='R-'+(base+d)+'-'+k+'-'+z+seq
+ l.sent+=q;l.dispatch=fechaRelativa(dia,d);l.slip=slip;l.state='Despachado'
+ evento('Despacho',buyer,iso(d,8,30),{qty:q,slip,vendor:l.vendor,date:l.dispatch,status:l.state})
+ }
+ function recibir(d,q,rechazo=0){
+ l.sent-=rechazo;l.got+=q;l.effective=fechaRelativa(dia,d)+'T14:00'
+ l.state=rechazo?'Con incidencia':l.got===qty?'Recibido conforme':'Entrega parcial'
+ const rec={qty:q,rejected:rechazo,when:l.effective,receiver:name,status:l.state,condition:rechazo?'Material deteriorado':'Recibido conforme'}
+ evento('Recepción',name,iso(d,14),rec)
+ if(rechazo)l.issues.push({...l.events.at(-1)})
+ }
+ const parcial=modo===5||modo===6,incidente=modo===7||modo===8
+ enviar(salida,parcial?qty/2:qty,1)
+ if(modo===9&&edad<salida+4)continue
+ const entrega=salida+(modo===10||modo===9?1:0)
+ if(edad<=entrega)continue
+ recibir(entrega,parcial||incidente?qty/2:qty,incidente?qty/2:0)
+ if(parcial||incidente){
+ if(edad<=entrega+2||(modo===5||modo===7)&&edad<10)continue
+ if(incidente){
+ const sol={note:'Reposición acordada con el proveedor',status:'Entrega parcial'}
+ evento('Resolver',buyer,iso(entrega+1,11),sol);l.issues[0].solution=l.events.at(-1)
+ }
+ enviar(entrega+2,qty/2,2);recibir(entrega+2,qty/2)
+ }
+ }
+ if(o.lines.every(l=>l.state==='Recibido conforme'))o.closed=o.lines.map(l=>l.events.at(-1).stamp).sort().at(-1)
+ lote.push(o)
+ }
+ }
+ x.orders.push(...lote.sort((a,b)=>b.stamp.localeCompare(a.stamp)))
+ x.periodoDemo=x.today
+}
+
+function historialDemo(){
+ bi();$('from').value='';$('to').value='';stats()
+}
+function resumenObras(data,orders){
+ const dias=[...new Set(orders.map(o=>localDay(o.stamp)))].sort()
+ const grupos=S.sites.map(s=>{
+ const rs=data.filter(r=>r.site===s.id)
+ return [esc(s.id),esc(s.jefe||'Varios'),count(rs),rs.length,count(rs.filter(r=>r.open)),count(rs.filter(r=>r.o.closed&&state(r.o)==='Cerrado')),count(rs.filter(r=>r.priority!=='Normal')),count(rs.filter(r=>r.late)),rs.reduce((n,r)=>n+r.issues.length,0)]
+ }).filter(g=>g[2]).sort((a,b)=>b[2]-a[2])
+ const serie=dias.map(d=>[d,orders.filter(o=>localDay(o.stamp)===d)])
+ const pico=Math.max(1,...serie.map(([d,p])=>p.length))
+ return '<div class="box inner"><div class="between"><h2>Pedidos por día</h2><b>'+orders.length+' pedidos · '+data.length+' renglones</b></div><p>Seleccioná una fecha para ver sus tickets. Los códigos SIM identifican los ejemplos de las últimas dos semanas.</p><div style="display:flex;overflow:auto;gap:6px;align-items:end">'+serie.map(([d,p])=>'<button style="flex:1;min-width:52px;display:flex;flex-direction:column;border:0;padding:5px" onclick="detalleDia(\''+d+'\')">'+p.length+'<span style="border-radius:5px 5px 0 0;width:75%;height:'+Math.round(80*p.length/pico)+'px;background:#2267d8"></span><small>'+dt(d).slice(0,5)+'</small></button>').join('')+'</div><h3>Comparación por obra</h3>'+table(['Obra','Jefe de obra','Pedidos','Renglones','Abiertos','Cerrados','Urgentes y críticos','Vencidos','Incidencias'],grupos)+'</div>'
+}
+function detalleDia(d){
+ const rs=rows.filter(r=>localDay(r.stamp)===d&&(!$('soloSim').checked||r.o.muestra)&&['site','name','vendor','cat','buyer'].every(k=>!val('b'+k)||r[k]===val('b'+k)))
+ pop('Pedidos del '+dt(d),[...new Set(rs.map(r=>r.o))].map(o=>'<hr>'+ticket(o)+' '+esc(o.site)+' · '+esc(o.name)+' '+pill(state(o))).join(''))
+}
+
+
 const repoDemo='jipuentesok/compras-demo'
 let estadoGit='Sin consultar',leyendoGit=false
 const githubActivo=()=>localStorage.getItem('leerGithub')==='si'
@@ -20,7 +148,7 @@ function camposPermitidos(o,campos){
  return Object.fromEntries(campos.filter(k=>typeof o[k]==='string'||typeof o[k]==='number').map(k=>[k,o[k]]))
 }
 function paqueteGit(o){
- return {...camposPermitidos(o,['token','v','stamp','date','sector','priority','closed','by']),lines:o.lines.map(l=>({...camposPermitidos(l,camposGit),issues:l.issues.filter(i=>!i.solution).length,events:l.events.map(e=>camposPermitidos(e,eventosGit))}))}
+ return {...camposPermitidos(o,['token','site','v','stamp','date','sector','priority','closed','by']),lines:o.lines.map(l=>({...camposPermitidos(l,camposGit),issues:l.issues.filter(i=>!i.solution).length,events:l.events.map(e=>camposPermitidos(e,eventosGit))}))}
 }
 function publicarGit(n){
  const o=S.orders.find(o=>o.n===n)
@@ -51,7 +179,7 @@ function desdeIssue(issue,x){
  if(typeof line.desc!=='string'||typeof line.unit!=='string'||typeof line.state!=='string')throw Error()
  return line
  })
- const o={...camposPermitidos(d,['token','v','stamp','date','sector','priority','closed','by']),n,lines,publicado:d.v,ticket:prev?.ticket||'GH-'+issue.number,site:x.sites[0].id,address:x.sites[0].address,name:d.by==='compras'?'Ana Demo':'Juan Demo'}
+ const o={...camposPermitidos(d,['token','site','v','stamp','date','sector','priority','closed','by']),n,lines,publicado:d.v,ticket:prev?.ticket||'GH-'+issue.number,site:(x.sites.find(s=>s.id===d.site)||x.sites[0]).id,address:(x.sites.find(s=>s.id===d.site)||x.sites[0]).address,name:d.by==='compras'?'Ana Demo':'Juan Demo'}
  if(prev)x.orders.splice(x.orders.indexOf(prev),1)
  x.orders.unshift(o)
  for(const destino of ['obra','compras'])anunciar(x,o,'GitHub · '+(prev?'Actualización':'Nuevo pedido'),destino)
@@ -101,6 +229,7 @@ function perfilDemo(x){
  x.draft=x.drafts[perfil]
  x.alertas??={obra:x.notices||[],compras:[]}
  x.notices=x.alertas[perfil]
+ cargarQuincena(x)
  for(let o of x.orders)o.v??=1
  if(!x.muestras){
  x.muestras=true
@@ -169,7 +298,7 @@ async function api(a,b={}){
  let o=x.orders.find(o=>o.token===b.order.token)
  if(!o){
  const n=Math.max(0,...x.orders.map(o=>o.n))+1
- o={...b.order,n,v:1,ticket:'DEMO-'+String(n).padStart(3,'0'),by:perfil,name:x.me.name,address:x.sites[0].address,stamp:now,lines:b.order.lines.map(l=>({...l,got:0,sent:0,state:l.id?'Recibido':'En revisión',issues:[],events:[]}))}
+ o={...b.order,n,v:1,ticket:'DEMO-'+String(n).padStart(3,'0'),by:perfil,name:x.me.name,address:x.sites.find(s=>s.id===b.order.site)?.address,stamp:now,lines:b.order.lines.map(l=>({...l,got:0,sent:0,state:l.id?'Recibido':'En revisión',issues:[],events:[]}))}
  x.orders.unshift(o);delete x.drafts[perfil]
  anunciar(x,o,'Nuevo pedido','compras')
  }
@@ -188,7 +317,7 @@ async function api(a,b={}){
  x.vendors[i<0?x.vendors.length:i]=v
  }
  }else if(a!=='read')throw Error('Función fuera de la demo')
- if(a!=='read'||!JSON.parse(localStorage.getItem(demoKey))?.muestras){
+ if(a!=='read'||JSON.parse(localStorage.getItem(demoKey))?.periodoDemo!==x.today){
  x.draft=x.drafts[perfil]
  localStorage.setItem(demoKey,JSON.stringify(x))
  }
@@ -200,7 +329,7 @@ async function api(a,b={}){
 async function enlacePedido(n){
  const o=S.orders.find(o=>o.n===n)
  const {token,date,sector,priority,reason,note}=o
- const data={token,date,sector,priority,reason,note,lines:o.lines.map(({id,qty,desc,unit,note,date})=>({id,qty,desc,unit,note,date}))}
+ const data={site:o.site,token,date,sector,priority,reason,note,lines:o.lines.map(({id,qty,desc,unit,note,date})=>({id,qty,desc,unit,note,date}))}
  const url=location.href.split('#')[0]+'#pedido='+encodeURIComponent(JSON.stringify(data))
  if(url.length>24000)throw Error('Pedido demasiado largo para compartir con un enlace.')
  pop('Enviar copia a Compras','<p>El enlace incluye los datos del pedido. Compartilo solo con datos ficticios. Al abrirlo en otro dispositivo se importa una copia independiente con numeración local.</p><textarea readonly id="enlace" style="width:100%" onclick="this.select()">'+esc(url)+'</textarea><div class="row">'+btn('Copiar enlace','copiarDemo()','primary')+(navigator.share?btn('Compartir','compartirDemo()'):'')+btn('Volver','detail('+n+')')+'</div>')
@@ -533,7 +662,7 @@ function bulk(){let rs=shown.filter(r=>selected.has(r.key)&&r.open);if(!rs.lengt
  pop('Actualizar '+rs.length+' renglones','<div class="fields">'+field('state','Estado','',['',...statuses])+field('buyer','Responsable')+field('vendor','Proveedor')+'</div>'+btn('Guardar','bulkSave()','primary'))}
 function bulkSave(){return update(shown.filter(r=>selected.has(r.key)&&r.open),{action:'Gestión',...Object.fromEntries(Object.entries(values('state buyer vendor')).filter(x=>x[1]))})}
 
-const schemas={item:{id:'Código',cat:'Categoría',sub:'Subcategoría',product:'Producto',desc:'Descripción',unit:'Unidad',attrs:'Atributos'},site:{id:'Obra',address:'Dirección',sectors:'Sectores separados por coma'},vendor:{id:'Proveedor',contact:'Contacto',email:'Correo',phone:'Teléfono'},user:{id:'Usuario',name:'Nombre',role:'Perfil'}}
+const schemas={item:{id:'Código',cat:'Categoría',sub:'Subcategoría',product:'Producto',desc:'Descripción',unit:'Unidad',attrs:'Atributos'},site:{id:'Obra',jefe:'Jefe de obra',address:'Dirección',sectors:'Sectores separados por coma'},vendor:{id:'Proveedor',contact:'Contacto',email:'Correo',phone:'Teléfono'},user:{id:'Usuario',name:'Nombre',role:'Perfil'}}
 let kind,records,imported,mapped
 function catalog(){
  kind=({6:'item',7:'site',8:'vendor',10:'user'})[page]
@@ -600,15 +729,15 @@ function consolidate(){
 }
 function quote(){let data=exportData.slice(1).map(r=>[...r.slice(0,3),r.at(-2),'']);pop('Blue Steel S.A. · Solicitud de cotización','<p>'+dt(S.today)+' · Indicar precio unitario, plazo y condiciones de entrega.</p>'+table(['Código','Descripción','Unidad','Cantidad','Precio'],data.map(r=>r.map(esc)))+btn('PDF','print()')+btn('Excel','quoteExcel()'));window.quoteExcel=()=>xlsx([['Código','Descripción','Unidad','Cantidad','Precio'],...data])}
 function bi(){
- $('body').innerHTML='<div class="box inner"><div class="fields">'+field('from','Desde','','date')+field('to','Hasta','','date')+['site','name','vendor','cat','buyer'].map(k=>field('b'+k,columns[k],'',['',...new Set(rows.map(r=>r[k]).filter(Boolean))])).join('')+'</div>'+btn('Aplicar','stats()','primary')+btn('Limpiar','bi()')+'</div><div id="stats"></div>';stats()
+ $('body').innerHTML='<div class="box inner"><div class="fields">'+field('from','Desde',fechaRelativa(S.today,-13),'date')+field('to','Hasta',S.today,'date')+['site','name','vendor','cat','buyer'].map(k=>field('b'+k,columns[k],'',['',...new Set(rows.map(r=>r[k]).filter(Boolean))])).join('')+'</div>'+'<label><input type=checkbox id=soloSim onchange=stats()> Solo casos SIM</label> '+btn('Aplicar','stats()','primary')+btn('Últimos 14 días','bi()')+btn('Todo el historial','historialDemo()')+'</div><div id="stats"></div>';stats()
 }
 function stats(){
- let data=rows.filter(r=>(!val('from')||localDay(r.stamp)>=val('from'))&&(!val('to')||localDay(r.stamp)<=val('to'))&&['site','name','vendor','cat','buyer'].every(k=>!val('b'+k)||r[k]===val('b'+k)))
+ let data=rows.filter(r=>(!$('soloSim')?.checked||r.o.muestra)&&(!val('from')||localDay(r.stamp)>=val('from'))&&(!val('to')||localDay(r.stamp)<=val('to'))&&['site','name','vendor','cat','buyer'].every(k=>!val('b'+k)||r[k]===val('b'+k)))
  let orders=[...new Set(data.map(r=>r.o))],n=orders.length,urgent=count(data.filter(r=>r.priority!=='Normal')),received=data.filter(r=>r.effective),complete=received.filter(r=>r.qty===r.got),events=data.flatMap(r=>r.events),deliveries=events.filter(e=>e.action==='Recepción'),issues=data.flatMap(r=>r.issues)
  let pct=(a,b)=>b?(a*100/b).toFixed(1)+' %':'—',avg=xs=>xs.length?(xs.reduce((a,b)=>a+b,0)/xs.length).toFixed(1):'—'
  let hours=(a,b)=>(Date.parse(a)-Date.parse(b))/36e5
  let measures=[['Pedidos generados',n],['Abiertos',orders.filter(o=>!o.closed).length],['Cerrados',orders.filter(o=>state(o)==='Cerrado').length],['Pendientes',count(data.filter(r=>r.left))],['Vencidos',count(data.filter(r=>r.late))],['Urgentes y críticos',urgent],['Urgencias / pedidos',pct(urgent,n)],['Renglones pendientes',data.filter(r=>r.left).length],['Renglones parciales',data.filter(r=>r.got&&r.left).length],['Incidencias',issues.length],['Horas hasta primera gestión',avg(orders.map(o=>hours(o.lines.flatMap(l=>l.events).filter(e=>['Gestión','Despacho'].includes(e.action)).map(e=>e.stamp).sort()[0],o.stamp)).filter(Number.isFinite))],['Horas hasta entrega completa',avg(complete.map(r=>hours(r.effective+'-03:00',r.stamp)))],['Horas hasta cierre',avg(orders.filter(o=>o.closed).map(o=>hours(o.closed,o.stamp)))],['A tiempo / comprometidas completas',pct(complete.filter(r=>r.promise&&r.effective.slice(0,10)<=r.promise).length,complete.filter(r=>r.promise).length)],['A tiempo / requeridas completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.date).length,complete.length)],['Completas a tiempo / vencidas o completas',pct(complete.filter(r=>r.effective.slice(0,10)<=r.due).length,data.filter(r=>r.late||r.got===r.qty).length)],['Recepciones por pedido',n?(deliveries.length/n).toFixed(2):'—'],['Reprogramaciones',data.reduce((n,r)=>n+Math.max(0,r.events.filter(e=>e.promise).length-1),0)],['Recepciones con incidencia',pct(issues.filter(x=>x.action==='Recepción').length,deliveries.length)]]
- $('stats').innerHTML='<div class="cards">'+measures.map(([t,v])=>'<div class="card">'+t+'<strong style="color:'+(!String(v).includes('%')?'':parseFloat(v)>=90?'#078664':'#bb6116')+'">'+v+'</strong></div>').join('')+'</div>'+[['Pedidos por obra','site',data],['Urgencias por obra','site',data.filter(r=>r.priority!=='Normal')],['Materiales más solicitados','desc',data],['Evolución mensual','month',data]].map(([t,k,rs])=>'<div class="box inner"><h2>'+t+'</h2>'+Object.entries(Object.groupBy(rs,r=>k==='month'?localDay(r.stamp).slice(0,7):r[k])).sort((a,b)=>k==='month'?a[0].localeCompare(b[0]):count(b[1])-count(a[1])).map(([s,g])=>'<details><summary>'+esc(s)+' · '+count(g)+' pedidos</summary>'+[...new Set(g.map(r=>ticket(r.o)))].join(' ')+'</details><div class="bar" style="width:'+count(g)*100/n+'%"></div>').join('')+'</div>').join('')
+ $('stats').innerHTML=resumenObras(data,orders)+'<div class="cards">'+measures.map(([t,v])=>'<div class="card">'+t+'<strong style="color:'+(!String(v).includes('%')?'':parseFloat(v)>=90?'#078664':'#bb6116')+'">'+v+'</strong></div>').join('')+'</div>'+[['Pedidos por obra','site',data],['Pedidos por solicitante','name',data],['Urgencias por obra','site',data.filter(r=>r.priority!=='Normal')],['Materiales más solicitados','desc',data],['Evolución mensual','month',data]].map(([t,k,rs])=>'<div class="box inner"><h2>'+t+'</h2>'+Object.entries(rs.reduce((m,r)=>{const key=k==='month'?localDay(r.stamp).slice(0,7):r[k];(m[key]??=[]).push(r);return m},Object.create(null))).sort((a,b)=>k==='month'?a[0].localeCompare(b[0]):count(b[1])-count(a[1])).map(([s,g])=>'<details><summary>'+esc(s)+' · '+count(g)+' pedidos</summary>'+[...new Set(g.map(r=>ticket(r.o)))].join(' ')+'</details><div class="bar" style="width:'+count(g)*100/n+'%"></div>').join('')+'</div>').join('')
 }
 refresh()
 setInterval(async()=>{
@@ -624,7 +753,7 @@ function obraHome(){
  let panel=document.querySelector('.pad>.between')
  panel.classList.add('obraTop')
  panel.querySelector('h1').innerText='Hola, '+S.me.name.split(' ')[0]
- panel.querySelector('p').innerText='Encargado de obra · '+S.sites.map(s=>s.id).join(', ')
+ panel.querySelector('p').innerText='Encargado de obra · '+S.sites.length+' obras de prueba'
  $('body').innerHTML='<div class="cards shortcuts">'+[1,4,13,11].map((p,i)=>'<button class="card" onclick="go('+p+')"><span class="icon" style="--c:'+['#2362dd','#be6409','#03866b','#7050cf'][i]+'">'+ic(glyphs[p])+'</span>'+['Mis pedidos','Entregas pendientes','Confirmar recepción','Historial de pedidos'][i]+'</button>').join('')+'</div><div class="between"><h2>Próximas entregas</h2>'+btn('Ver todas','go(4)','link')+'</div>'+obraCards(rows.filter(r=>r.open).sort((a,b)=>Number(!!b.transit)-Number(!!a.transit)||a.due.localeCompare(b.due)).slice(0,3))
 }
 function obraCards(rs){
