@@ -90,7 +90,7 @@ const ops=(()=>{
  visible.sort((a,b)=>(g&&comparar(a,b,g))||(k?(a[k]==null||a[k]===''||b[k]==null||b[k]===''?1:cfg.dir)*comparar(a,b,k):Number(b.priority==='Crítica')-Number(a.priority==='Crítica')||Number(b.priority==='Urgente')-Number(a.priority==='Urgente')||b.late-a.late||a.due.localeCompare(b.due)))
  sel=new Set(subset().map(r=>r.key))
  if(ordenEdicion&&!g&&!k)visible.sort((a,b)=>(ordenEdicion.get(a.key)??Infinity)-(ordenEdicion.get(b.key)??Infinity))
- const width=c=>cfg.widths[c]||widths[base.indexOf(c)]||125
+ const width=c=>cfg.widths[c]||(innerWidth<=520?({ticket:102,site:80,desc:Math.max(112,innerWidth-247)}[c]):({vendor:128,desc:169}[c]))||widths[base.indexOf(c)]||125
  const cols=cfg.cols
  const colgroup='<colgroup><col style="width:33px">'+cols.map(c=>'<col style="width:'+width(c)+'px">').join('')+'</colgroup>'
  let h='<table style="width:'+(33+cols.reduce((n,c)=>n+width(c),0))+'px">'+colgroup+'<thead><tr><th><input aria-label="Seleccionar visibles" type="checkbox" '+(visible.length&&sel.size===visible.length?'checked':'')+' onchange="ops.todos(this.checked)"></th>'+cols.map(c=>'<th aria-sort="'+(c!==k?'none':cfg.dir===1?'ascending':'descending')+'" title="'+names[c]+'"><button onclick="ops.sort(\''+c+'\')">'+names[c]+'</button><button aria-label="'+names[c]+' ascendente" class="'+(k===c&&cfg.dir===1?'active':'')+'" onclick="ops.sort(\''+c+'\',1)">↑</button><button aria-label="'+names[c]+' descendente" class="'+(k===c&&cfg.dir===-1?'active':'')+'" onclick="ops.sort(\''+c+'\',-1)">↓</button><i onpointerdown="ops.ancho(event,\''+c+'\')"></i></th>').join('')+'</tr></thead><tbody>'
